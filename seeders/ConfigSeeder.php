@@ -87,6 +87,10 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_max_tokens', '1024', Config::TYPE_NUMBER, '最大返回 token', '单次回复的 token 上限', 60],
         ['ai', 'ai_system_prompt', '你是 Hyperf Admin 后台管理系统的智能助手，熟悉 RBAC 权限、用户管理、审批流、系统运维等模块。回答简洁、准确，用中文。', Config::TYPE_STRING, '系统提示词', '定义 AI 助手的角色与回答风格', 70],
         ['ai', 'ai_tools_enabled', '1', Config::TYPE_BOOLEAN, '启用内置工具', '允许助手查询系统统计、配置摘要与文档（只读），不会执行写操作', 80],
+        ['ai', 'ai_rag_enabled', '0', Config::TYPE_BOOLEAN, '启用文档向量检索', '开启后文档检索改用 embedding 语义匹配（需模型支持 /embeddings）；关闭时用关键词匹配', 90],
+        ['ai', 'ai_embedding_model', 'text-embedding-3-small', Config::TYPE_STRING, '向量模型', '用于文档与问题向量化的模型（OpenAI 兼容 /embeddings 接口）', 100],
+        ['ai', 'ai_rag_top_k', '4', Config::TYPE_NUMBER, '检索片段数', '语义检索返回的最相关片段数量（1-10）', 110],
+        ['ai', 'ai_codegen_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 生成代码', '开启后助手可把自然语言需求转成 CRUD 模块；生成仍需用户预览确认且需 gen.create 权限', 120],
     ];
 
     public function run(): void

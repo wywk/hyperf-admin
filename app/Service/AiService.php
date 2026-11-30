@@ -38,6 +38,7 @@ class AiService
     public function __construct(
         protected ConfigService $config,
         protected DashboardService $dashboard,
+        protected AiRagService $rag,
         ClientFactory $clientFactory
     ) {
         $this->http = $clientFactory->create(['timeout' => 60]);
@@ -53,7 +54,7 @@ class AiService
     /**
      * 前端入口状态（不含任何密钥）。
      *
-     * @return array{enabled: bool, model: string, greeting: string}
+     * @return array{enabled: bool, model: string, greeting: string, codegen_enabled: bool, rag_enabled: bool}
      */
     public function bootstrap(): array
     {
@@ -62,6 +63,8 @@ class AiService
         return [
             'enabled' => $enabled,
             'model' => $enabled ? $this->config->string('ai_model', 'gpt-4o-mini') : '',
+            'codegen_enabled' => $enabled && $this->config->bool('ai_codegen_enabled', false),
+            'rag_enabled' => $this->rag->isEnabled(),
             'greeting' => $enabled
                 ? '你好，我是管理助手。可以问我系统运行状况、用户/审批统计，或查询使用文档。'
                 : 'AI 助手未启用，请在「系统配置 → AI 助手」中填写 API Key 并开启。',
@@ -72,7 +75,7 @@ class AiService
      * 对话：messages = [{role: user|assistant, content: string}]。
      *
      * @param array<int, array{role: string, content: string}> $messages
-     * @return array{content: string, tools_used: array<int, string>, model: string}
+     * @return array{content: string, tools_used: array<int, string>, model: string, sources: array<int, array<string, mixed>>}
      */
     public function chat(array $messages): array
     {
@@ -80,8 +83,12 @@ class AiService
             throw new BusinessException(ApiCode::FAILED, 'AI 助手未启用或缺少 API Key 配置');
         }
 
+        $systemPrompt = $this->config->string('ai_system_prompt', '你是 Hyperf Admin 智能助手。');
+        if ($this->config->bool('ai_codegen_enabled', false)) {
+            $systemPrompt .= ' 当用户要求创建/生成 CRUD 模块或管理功能时，告诉用户可在 AI 助手的「生成代码」里描述需求，系统会先预览再生成。';
+        }
         $payloadMessages = [
-            ['role' => 'system', 'content' => $this->config->string('ai_system_prompt', '你是 Hyperf Admin 智能助手。')],
+            ['role' => 'system', 'content' => $systemPrompt],
         ];
         foreach (array_slice($messages, -self::MAX_HISTORY) as $msg) {
             $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
@@ -90,6 +97,7 @@ class AiService
 
         $tools = $this->config->bool('ai_tools_enabled', true) ? $this->toolDefinitions() : [];
         $toolsUsed = [];
+        $sources = [];
         $round = 0;
 
         while ($round++ < 2) {
@@ -101,6 +109,7 @@ class AiService
                     'content' => trim((string) ($choice['content'] ?? '')),
                     'tools_used' => $toolsUsed,
                     'model' => (string) ($response['model'] ?? $this->config->string('ai_model', '')),
+                    'sources' => $sources,
                 ];
             }
 
@@ -112,15 +121,18 @@ class AiService
                 $arguments = $this->decodeArguments((string) ($function['arguments'] ?? '{}'));
                 $result = $this->runTool($name, $arguments);
                 $toolsUsed[] = $name;
+                if ($name === 'docs_search' && isset($result['sources']) && is_array($result['sources'])) {
+                    $sources = $result['sources'];
+                }
                 $payloadMessages[] = [
                     'role' => 'tool',
                     'tool_call_id' => (string) ($call['id'] ?? ''),
-                    'content' => mb_substr((string) json_encode($result, JSON_UNESCAPED_UNICODE), 0, 6000),
+                    'content' => mb_substr((string) json_encode($result['hits'] ?? $result, JSON_UNESCAPED_UNICODE), 0, 6000),
                 ];
             }
         }
 
-        return ['content' => '抱歉，工具调用次数超出限制，请换个问法重试。', 'tools_used' => $toolsUsed, 'model' => $this->config->string('ai_model', '')];
+        return ['content' => '抱歉，工具调用次数超出限制，请换个问法重试。', 'tools_used' => $toolsUsed, 'model' => $this->config->string('ai_model', ''), 'sources' => $sources];
     }
 
     /**
@@ -188,7 +200,7 @@ class AiService
                 'type' => 'function',
                 'function' => [
                     'name' => 'docs_search',
-                    'description' => '在项目文档中检索关键词，返回相关片段。用于回答「怎么用/怎么配置」类问题。',
+                    'description' => '在项目文档中检索内容（语义检索优先，返回带来源的片段）。用于回答「怎么用/怎么配置」类问题。',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => ['keyword' => ['type' => 'string', 'description' => '检索关键词']],
@@ -255,6 +267,9 @@ class AiService
     }
 
     /**
+     * 文档检索：RAG 启用时走向量语义检索，否则回退关键词匹配。
+     * 返回值同时包含给模型的 hits 与给前端展示来源的 sources。
+     *
      * @return array<string, mixed>
      */
     private function toolDocsSearch(string $keyword): array
@@ -262,26 +277,27 @@ class AiService
         if ($keyword === '') {
             return ['error' => '请提供检索关键词'];
         }
-        $docsDir = BASE_PATH . '/docs';
-        $hits = [];
-        foreach (glob($docsDir . '/*.md') ?: [] as $file) {
-            $content = (string) file_get_contents($file);
-            $lines = preg_split('/\R/', $content) ?: [];
-            foreach ($lines as $i => $line) {
-                if (stripos($line, $keyword) !== false) {
-                    $hits[] = [
-                        'file' => basename($file),
-                        'line' => $i + 1,
-                        'text' => mb_substr(trim($line), 0, 200),
-                    ];
-                    if (count($hits) >= 8) {
-                        break 2;
-                    }
-                }
-            }
+        $hits = $this->rag->isEnabled()
+            ? $this->rag->search($keyword)
+            : $this->rag->keywordSearch($keyword);
+
+        if ($hits === []) {
+            return ['hits' => [], 'sources' => [], 'message' => '未找到相关内容'];
         }
 
-        return $hits === [] ? ['message' => '未找到相关内容'] : $hits;
+        // 给模型精简文本；来源单独回传前端展示
+        $modelHits = array_map(static fn (array $h): array => [
+            'source' => $h['source'],
+            'heading' => $h['heading'],
+            'text' => mb_substr((string) $h['content'], 0, 300),
+        ], $hits);
+        $sources = array_map(static fn (array $h): array => [
+            'source' => $h['source'],
+            'heading' => $h['heading'],
+            'score' => round((float) ($h['score'] ?? 0), 3),
+        ], $hits);
+
+        return ['hits' => $modelHits, 'sources' => $sources];
     }
 
     /**

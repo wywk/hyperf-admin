@@ -99,6 +99,11 @@ Router::addGroup('/api', function () {
     // AI 助手（需登录）
     Router::get('/ai/bootstrap', [AiController::class, 'bootstrap']);
     Router::post('/ai/chat', [AiController::class, 'chat']);
+    Router::get('/ai/rag/stats', [AiController::class, 'ragStats']);
+    Router::post('/ai/rag/reindex', [AiController::class, 'ragReindex']);
+    Router::post('/ai/codegen/parse', [AiController::class, 'codegenParse']);
+    Router::post('/ai/codegen/preview', [AiController::class, 'codegenPreview']);
+    Router::post('/ai/codegen/apply', [AiController::class, 'codegenApply']);
 
     // 数据库备份/恢复（控制器内做 backup.* 权限校验）
     Router::get('/backups', [BackupController::class, 'index']);

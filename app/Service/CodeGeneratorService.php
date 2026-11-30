@@ -105,12 +105,17 @@ class CodeGeneratorService
      *
      * @return array{files: array<string, string>, permissions: array<string, int>}
      */
-    public function generate(array $config, bool $dryRun = false): array
+    public function generate(array $config, bool $dryRun = false, ?array $columnMetaOverride = null): array
     {
         $module = $config['module'];
         $studly = $config['controller'] !== '' ? $config['controller'] : self::studly($module);
         $table = $config['table'];
-        $this->assertTable($table);
+        // AI 生成器预览时表尚未创建：只校验表名合法性，跳过存在性校验，
+        // 并用调用方传入的列元数据代替 information_schema 查询。
+        $this->assertTableName($table);
+        if ($columnMetaOverride === null) {
+            $this->assertTableExists($table);
+        }
         // 模型/类名/路由都用去前缀的表名，物理前缀由数据库连接自动拼接
         $bare = $this->stripPrefix($table, $this->tablePrefix());
 
@@ -119,7 +124,7 @@ class CodeGeneratorService
             throw new BusinessException(ApiCode::VALIDATION_FAILED, '至少配置一个字段');
         }
 
-        $columns = $this->fields($table);
+        $columns = $columnMetaOverride ?? $this->fields($table);
         $columnMeta = [];
         foreach ($columns as $meta) {
             $columnMeta[$meta['name']] = $meta;
@@ -186,6 +191,30 @@ class CodeGeneratorService
         }
 
         return ['value' => substr($opt, 0, $pos), 'label' => substr($opt, $pos + 1)];
+    }
+
+    /** 供 AI 代码生成器使用：用字段定义构造列元数据（无需物理表） */
+    public function columnMetaFromFields(array $fields): array
+    {
+        $meta = [];
+        foreach ($fields as $field) {
+            $formType = (string) ($field['form_type'] ?? 'input');
+            $maxLength = match ($formType) {
+                'textarea' => 2000,
+                'select', 'radio' => 191,
+                default => 191,
+            };
+            $meta[] = [
+                'name' => $field['name'],
+                'data_type' => $formType === 'textarea' ? 'text' : 'varchar',
+                'comment' => (string) ($field['label'] ?? ''),
+                'nullable' => empty($field['required']),
+                'max_length' => $maxLength,
+                'primary' => false,
+            ];
+        }
+
+        return $meta;
     }
 
     /** 项目根目录（Hyperf 里没有 Laravel 的 base_path()） */
@@ -1683,12 +1712,23 @@ TS
 
     private function assertTable(string $table): void
     {
+        $this->assertTableName($table);
+        $this->assertTableExists($table);
+    }
+
+    /** 表名合法性（不查库）：AI 预览时表尚未创建也需要这一步 */
+    private function assertTableName(string $table): void
+    {
         if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $table)) {
             throw new BusinessException(ApiCode::VALIDATION_FAILED, '表名不合法');
         }
         if (in_array($this->stripPrefix($table, $this->tablePrefix()), self::SYSTEM_TABLES, true)) {
             throw new BusinessException(ApiCode::VALIDATION_FAILED, "表 {$table} 是框架表，不允许生成");
         }
+    }
+
+    private function assertTableExists(string $table): void
+    {
         $exists = Db::selectOne(
             'SELECT 1 AS ok FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?',
             [$table]

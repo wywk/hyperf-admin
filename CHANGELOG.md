@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-11-30
+
+### Added
+
+- AI code generation: describe a CRUD module in natural language, the model fills a strict field-metadata schema via forced function calling (never emits raw code), then preview DDL + generated files before confirmation; server-side whitelist validation, table creation via generator's idempotent templates, menu/button permissions auto-registered (requires `ai_codegen_enabled` + `gen.create`)
+- RAG document search: chunk project Markdown, embed via OpenAI-compatible `/embeddings` into `ai_doc_chunks` table, cosine-similarity retrieval with cited sources (file + heading); incremental reindex by content hash, keyword-search fallback when RAG disabled
+
 ## [1.3.0] - 2026-11-30
 
 ### Added

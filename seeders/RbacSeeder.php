@@ -125,6 +125,9 @@ class RbacSeeder extends Seeder
         'gen' => ['tool', 'menu', '代码生成', 'tool/gen', 'MagicStick', 20],
         'gen.view' => ['gen', 'button', '查看数据表', '', '', 10],
         'gen.create' => ['gen', 'button', '生成代码', '', '', 20],
+
+        'ai' => ['tool', 'menu', 'AI 助手', 'tool/ai', 'MagicStick', 22],
+        'ai.manage' => ['ai', 'button', '管理 AI 索引与配置', '', '', 10],
     ];
 
     public function run(): void

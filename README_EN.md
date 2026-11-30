@@ -72,6 +72,8 @@ Login page: ![](docs/screenshots/login.png)
 | 🔑 Passkey login | WebAuthn / Passkeys: fingerprint · FaceID · hardware keys, in-house CBOR decoding + ES256/RS256 signature verification with strict origin/challenge/rpIdHash/signCount checks; bind/unbind devices in profile |
 | 🧩 Workflow designer | Visual flow builder: node graph with approval / countersign / or-sign / CC / condition branches (route by form field) and drag-to-reorder; engine executes the graph with audit logs |
 | 🤖 AI assistant | OpenAI-compatible API (configure key/base URL/model in admin, secret never sent to browser), side chat drawer with typewriter streaming; read-only built-in tools (function calling): system stats / config summary / docs search |
+| 📚 Document RAG | Project Markdown chunked + embedded via `/embeddings`, cosine-similarity semantic search with cited sources (file + heading); incremental reindex by content hash, keyword fallback when disabled |
+| 🪄 AI code generation | Describe a module in natural language → model plans a strict field schema (never emits raw code) → preview DDL + file list → confirm to create table and generate full-stack CRUD + permissions via the existing generator; requires toggle + `gen.create` |
 | 📖 API docs | Zero-dependency OpenAPI 3.0 doc page (`/api/docs`), maintained alongside code via lightweight `Sw*` attributes |
 | 🐳 Deployment | Production Dockerfile (layered caching / health check / auto-migration on boot) + `docker-compose.prod.yml` one-command stack |
 
