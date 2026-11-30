@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 use App\Controller\Api\ApiKeyController;
 use App\Controller\Api\AuthController;
+use App\Controller\Api\BackupController;
 use App\Controller\Api\CategoryController;
 use App\Controller\Api\ConfigController;
 use App\Controller\Api\CrontabController;
@@ -34,6 +35,7 @@ use App\Controller\Api\OperationLogController;
 use App\Controller\Api\PermissionController;
 use App\Controller\Api\ProductController;
 use App\Controller\Api\RoleController;
+use App\Controller\Api\SearchController;
 use App\Controller\Api\SessionController;
 use App\Controller\Api\SocialAuthController;
 use App\Controller\Api\UserController;
@@ -85,6 +87,17 @@ Router::addGroup('/api', function () {
 Router::addGroup('/api', function () {
     Router::get('/auth/me', [AuthController::class, 'me']);
     Router::get('/dashboard/stats', [DashboardController::class, 'stats']);
+    Router::get('/dashboard/overview', [DashboardController::class, 'overview']);
+
+    // 全局搜索（仅需登录，结果为脱敏摘要）
+    Router::get('/search', [SearchController::class, 'search']);
+
+    // 数据库备份/恢复（控制器内做 backup.* 权限校验）
+    Router::get('/backups', [BackupController::class, 'index']);
+    Router::post('/backups', [BackupController::class, 'create']);
+    Router::get('/backups/{name:[a-zA-Z0-9_.\-]+}/download', [BackupController::class, 'download']);
+    Router::post('/backups/{name:[a-zA-Z0-9_.\-]+}/restore', [BackupController::class, 'restore']);
+    Router::delete('/backups/{name:[a-zA-Z0-9_.\-]+}', [BackupController::class, 'destroy']);
     Router::post('/auth/logout', [AuthController::class, 'logout']);
     Router::post('/auth/password', [AuthController::class, 'changePassword']);
     Router::post('/auth/totp/setup', [AuthController::class, 'setupTotp']);

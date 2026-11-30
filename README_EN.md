@@ -16,9 +16,9 @@ English | [简体中文](README.md)
 
 ### ✨ Screenshots
 
-<img src="docs/screenshots/preview.gif" width="720" alt="Hyperf Admin core pages tour (login / dashboard / users / departments / roles / sessions / notifications / configs / code generator)"/>
+<img src="docs/screenshots/preview.gif" width="720" alt="Hyperf Admin core pages tour (login / data visualization dashboard / users / departments / roles / code generator / sessions / notifications / configs)"/>
 
-| Dashboard | User Management |
+| Data Visualization Dashboard | User Management |
 |---|---|
 | ![](docs/screenshots/dashboard.png) | ![](docs/screenshots/users.png) |
 
@@ -36,6 +36,14 @@ English | [简体中文](README.md)
 | Notifications | System Config |
 |---|---|
 | ![](docs/screenshots/notifications.png) | ![](docs/screenshots/configs.png) |
+
+| Database Backup & Restore | Operation Logs |
+|---|---|
+| ![](docs/screenshots/backup.png) | ![](docs/screenshots/oplogs.png) |
+
+| System Health | Open Platform API Keys |
+|---|---|
+| ![](docs/screenshots/health.png) | ![](docs/screenshots/openapi.png) |
 
 Login page: ![](docs/screenshots/login.png)
 

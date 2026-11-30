@@ -20,6 +20,7 @@ use App\Model\LoginLog;
 use App\Model\OperationLog;
 use App\Model\Role;
 use App\Model\User;
+use App\Service\DashboardService;
 use App\Swagger\Attributes\SwGet;
 use App\Swagger\Attributes\SwResp;
 use OpenApi\Attributes as OA;
@@ -30,6 +31,18 @@ use Psr\Http\Message\ResponseInterface;
  */
 class DashboardController extends AbstractController
 {
+    public function __construct(protected DashboardService $service)
+    {
+    }
+
+    /**
+     * GET /api/dashboard/overview：数据可视化大屏一屏总览（仅需登录）。
+     */
+    public function overview(): ResponseInterface
+    {
+        return ApiResponse::success($this->service->overview());
+    }
+
     #[SwGet(
         path: '/api/dashboard/stats',
         operationId: 'dashboardStats',

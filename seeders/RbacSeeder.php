@@ -101,6 +101,12 @@ class RbacSeeder extends Seeder
         'health' => ['system', 'menu', '系统监控', 'system/health', 'Odometer', 62],
         'health.view' => ['health', 'button', '查看健康指标', '', '', 10],
 
+        'backup' => ['system', 'menu', '数据库备份', 'system/backup', 'Coin', 64],
+        'backup.view' => ['backup', 'button', '查看备份', '', '', 10],
+        'backup.create' => ['backup', 'button', '创建备份', '', '', 20],
+        'backup.restore' => ['backup', 'button', '恢复备份', '', '', 30],
+        'backup.delete' => ['backup', 'button', '删除备份', '', '', 40],
+
         'tool' => ['', 'menu', '工具开发', 'tool', 'SetUp', 40],
 
         'form' => ['tool', 'menu', '表单管理', 'tool/forms', 'EditPen', 10],

@@ -4,7 +4,7 @@
 
 **开箱即用的中后台管理系统** — Hyperf 3 (PHP 8.1 / Swoole) + Vue 3 + Element Plus + TypeScript
 
-树形 RBAC（菜单权限 + 按钮权限） · JWT 双 Token 认证 · 登录审计 · 操作日志 · 定时任务 · 表单设计器 · Excel 导入导出 · 全栈 CRUD 代码生成器
+树形 RBAC（菜单权限 + 按钮权限） · JWT 双 Token 认证 · 登录审计 · 操作日志 · 定时任务 · ECharts 数据大屏 · 全局搜索 · 数据库备份恢复 · 表单设计器 · Excel 导入导出 · 全栈 CRUD 代码生成器
 
 [![CI](https://github.com/wywk/hyperf-admin/actions/workflows/ci.yml/badge.svg)](https://github.com/wywk/hyperf-admin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -16,9 +16,9 @@
 
 ### ✨ 界面预览
 
-<img src="docs/screenshots/preview.gif" width="720" alt="Hyperf Admin 核心页面轮播（登录 / 仪表盘 / 用户 / 部门 / 角色 / 会话 / 消息 / 配置 / 代码生成器）"/>
+<img src="docs/screenshots/preview.gif" width="720" alt="Hyperf Admin 核心页面轮播（登录 / 数据可视化大屏 / 用户 / 部门 / 角色 / 代码生成器 / 会话 / 消息 / 配置）"/>
 
-| 仪表盘 | 用户管理 |
+| 数据可视化大屏 | 用户管理 |
 |---|---|
 | ![](docs/screenshots/dashboard.png) | ![](docs/screenshots/users.png) |
 
@@ -36,6 +36,14 @@
 | 消息中心 | 系统配置 |
 |---|---|
 | ![](docs/screenshots/notifications.png) | ![](docs/screenshots/configs.png) |
+
+| 数据库备份恢复 | 操作日志 |
+|---|---|
+| ![](docs/screenshots/backup.png) | ![](docs/screenshots/oplogs.png) |
+
+| 系统健康监控 | 开放平台 API Key |
+|---|---|
+| ![](docs/screenshots/health.png) | ![](docs/screenshots/openapi.png) |
 
 登录页：![](docs/screenshots/login.png)
 
@@ -70,9 +78,12 @@
 | 🌐 国际化 | 中英文切换（vue-i18n），顶栏一键切换并持久化：侧边栏菜单、顶栏、登录页与组件库文案（Element Plus locale）同步换语言；菜单按权限 code 翻译、缺失回落后端名称 |
 | 🔗 第三方登录 | GitHub OAuth / 企业微信扫码登录（授权跳转 + state 防 CSRF + 一次性 ticket 换 token，URL 不暴露 token）、LDAP 目录账号直连登录（表单验证 + 可选 LDAPS）；按第三方唯一标识绑定，同邮箱自动关联，否则自动注册普通账号；渠道开关与凭据全部在配置中心在线配置，登录页按启用状态渲染入口 |
 | 🔓 开放平台 | API Key 签名鉴权：Key ID + Secret（AES-256-GCM 密文落库，签发/轮换时仅展示一次），HMAC-SHA256 请求签名（时间戳 ±300s 容差 + nonce 防重放），scope 级授权（用户 / 部门 / 角色 / 字典读取，通知推送）；`/open/v1` 下按模块提供 `ping`、`users`、`departments`、`roles`、`dicts`、`notifications` 接口，每次调用（成功或失败）都写审计日志，管理页可签发/轮换/启停/删除与查看调用明细，详见 [开放平台文档](docs/openapi.md) |
+| 📊 数据可视化大屏 | ECharts 一屏总览：核心指标卡 + 业务趋势（写操作/登录/新增用户，近 14 日折线）、登录活跃度（成功/失败堆叠 + 24 小时时段分布 + 风险等级）、审批流转（状态占比 + 发起/办结趋势 + 审批人 Top）、用户角色分布与 MySQL/Redis/队列/磁盘/API P95 健康度；60 秒自动刷新、深浅主题自适应 |
+| 🔍 全局搜索 | 顶栏一处搜索用户 / 菜单 / 操作日志 / 登录日志 / 文件，300ms 防抖 + 并发竞态保护，按类型分组展示、点击直达对应页面；结果均为脱敏摘要、每类限量 |
+| 💾 数据库备份 / 恢复 | 纯 PDO 实现（不依赖 mysqldump），一键导出全表为 SQL（建表 + 批量 INSERT）、下载留存、从备份恢复（DROP + 重建）、删除；文件名白名单防路径穿越，恢复需 `backup.restore` 权限并二次确认 |
 | 📊 Excel 导入导出 | 通用服务（openspout 流式读写）；代码生成器为每个模块自动生成 `/export` + `/import` 端点与前端按钮：按筛选导出全量、回导模板文件，导入逐行校验并返回失败行明细 |
 | 📖 接口文档 | 零依赖 OpenAPI 3.0 文档页（`/api/docs` 内置离线视图 + `/api/docs/redoc` Redoc 视图），随代码维护 |
-| 🎨 界面 | 仪表盘系统统计（用户/登录/操作/任务卡片 + 近 7 日操作趋势）、深色模式（跟随系统 + 手动切换，偏好持久化） |
+| 🎨 界面 | 数据可视化大屏（ECharts 折线/柱状/饼图 + 健康评分环）、深色模式（跟随系统 + 手动切换，偏好持久化） |
 | 🐳 部署 | 一键部署：`docker compose` 拉起 前端(Nginx 反代) + 后端(Swoole) + MySQL + Redis，启动自动迁移/填充，镜像分层缓存 + 健康检查 |
 
 **技术栈**：Hyperf 3.1 · Swoole（HTTP + WebSocket）· MySQL 5.7+ · Redis · Vue 3.5 · Vite 6 · Pinia · Vue Router 4 · Element Plus 2.11 · vue-i18n 9 · TypeScript

@@ -100,6 +100,12 @@ export const layoutRoutes: RouteRecordRaw[] = [
     meta: { title: '定时任务', permission: 'crontab' },
   },
   {
+    path: 'system/backup',
+    name: 'backup',
+    component: () => import('@/views/system/backup/index.vue'),
+    meta: { title: '数据库备份', permission: 'backup' },
+  },
+  {
     path: 'tool/forms',
     name: 'forms',
     component: () => import('@/views/tool/forms/index.vue'),

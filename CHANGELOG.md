@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Data visualization dashboard (ECharts): core metric cards, 14-day business trend, login activity (success/fail + 24h distribution + risk levels), workflow flow (status pie + start/handle trend + top approvers), user-role distribution and health gauge (MySQL / Redis / queue / disk / API P95); 60s auto refresh, theme-aware charts
+- Global search in the header: search users / menus / operation logs / login logs / files with 300ms debounce, race protection, grouped results and deep links; masked summaries only
+- Database backup / restore: pure-PDO dump (no mysqldump dependency), list / download / restore / delete, filename allowlist against path traversal, restore gated by `backup.restore` permission with confirmation
+- New permissions: `backup` menu and `backup.view/create/restore/delete` buttons (auto-granted to admin)
 - Open platform endpoints reorganized into per-module controllers under `app/Controller/OpenApi/` (ping / users / departments / roles / dicts / notifications), with field allowlists and per-module scopes
 - New open scopes: `departments.read`, `roles.read`, `dicts.read`; new endpoints `GET /open/v1/users/{id}`, `GET /open/v1/departments`, `GET /open/v1/roles`, `GET /open/v1/dicts/{code}`
 
 ### Changed
 
+- Dashboard upgraded from static cards to a full ECharts screen; `echarts` added as a frontend dependency
 - Open API scope mapping supports parameterized routes (`{id}` / `{code}`); replay nonce is keyed by unique `key_id` instead of the database id
 - `docs/openapi.md` reorganized by module with an extension guide for adding new modules
 
