@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
 ### Added
 
 - Data visualization dashboard (ECharts): core metric cards, 14-day business trend, login activity (success/fail + 24h distribution + risk levels), workflow flow (status pie + start/handle trend + top approvers), user-role distribution and health gauge (MySQL / Redis / queue / disk / API P95); 60s auto refresh, theme-aware charts
