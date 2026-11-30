@@ -106,6 +106,12 @@ export const layoutRoutes: RouteRecordRaw[] = [
     meta: { title: '表单管理', permission: 'form' },
   },
   {
+    path: 'workflow',
+    name: 'workflow',
+    component: () => import('@/views/workflow/index.vue'),
+    meta: { title: '工作流审批', permission: 'workflow' },
+  },
+  {
     // 设计器不是菜单页，从表单管理页跳转
     path: 'tool/forms/designer',
     name: 'form-designer',
