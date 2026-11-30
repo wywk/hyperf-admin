@@ -42,8 +42,11 @@ class TokenService
     /** 最后活跃时间的最小刷新间隔（秒），避免每个请求都写一次 Redis */
     private const SESSION_TOUCH_INTERVAL = 60;
 
-    public function __construct(protected Redis $redis, protected StdoutLoggerInterface $logger)
-    {
+    public function __construct(
+        protected Redis $redis,
+        protected StdoutLoggerInterface $logger,
+        protected PushService $push,
+    ) {
     }
 
     /**
@@ -180,6 +183,9 @@ class TokenService
         } catch (Throwable $e) {
             $this->logger->warning('登录会话移除失败：' . $e->getMessage());
         }
+
+        // 实时通知：让被踢的浏览器立刻登出（前端按 fid 判断是否是当前会话）
+        $this->push->toUser($userId, 'kicked', ['fid' => $familyId]);
     }
 
     /**

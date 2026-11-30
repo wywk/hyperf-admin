@@ -33,6 +33,19 @@ return [
                 'enable_request_lifecycle' => false,
             ],
         ],
+        [
+            // WebSocket：实时推送通知/审批待办/会话踢下线。握手走独立的 websocket server name。
+            'name' => 'websocket',
+            'type' => Server::SERVER_WEBSOCKET,
+            'host' => '0.0.0.0',
+            'port' => (int) (getenv('WS_PORT') ?: 9502),
+            'sock_type' => SWOOLE_SOCK_TCP,
+            'callbacks' => [
+                Event::ON_HAND_SHAKE => [Hyperf\WebSocketServer\Server::class, 'onHandShake'],
+                Event::ON_MESSAGE => [Hyperf\WebSocketServer\Server::class, 'onMessage'],
+                Event::ON_CLOSE => [Hyperf\WebSocketServer\Server::class, 'onClose'],
+            ],
+        ],
     ],
     'settings' => [
         Constant::OPTION_ENABLE_COROUTINE => true,

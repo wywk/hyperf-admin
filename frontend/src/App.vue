@@ -1,11 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterView } from 'vue-router'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { i18n, elementLocale } from '@/i18n'
+
+// locale 是 ref，切换语言时 computed 重算，ElConfigProvider 同步组件库文案
+const locale = computed(() => {
+  // 读取一次以建立响应式依赖
+  void i18n.global.locale.value
+  return elementLocale()
+})
 </script>
 
 <template>
-  <!-- 全局中文语言包：分页、空数据、日期等文案 -->
-  <el-config-provider :locale="zhCn">
+  <!-- 全局语言包：分页、空数据、日期等组件库文案随语言切换 -->
+  <el-config-provider :locale="locale">
     <RouterView />
   </el-config-provider>
 </template>

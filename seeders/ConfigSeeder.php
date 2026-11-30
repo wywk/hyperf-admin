@@ -43,6 +43,18 @@ class ConfigSeeder extends Seeder
         ['audit', 'operation_log_enabled', '1', Config::TYPE_BOOLEAN, '记录操作日志', '关闭后不再写 operation_logs（不建议）', 20],
         ['audit', 'login_log_retention_days', '90', Config::TYPE_NUMBER, '登录日志保留天数', '超过天数的记录可被清理任务删除', 30],
         ['audit', 'operation_log_retention_days', '180', Config::TYPE_NUMBER, '操作日志保留天数', '超过天数的记录可被清理任务删除', 40],
+
+        ['notify', 'mail_enabled', '0', Config::TYPE_BOOLEAN, '启用邮件通知', '开启后通知会同时发邮件，需先填好 SMTP 参数', 10],
+        ['notify', 'mail_host', '', Config::TYPE_STRING, 'SMTP 服务器', '如 smtp.example.com', 20],
+        ['notify', 'mail_port', '465', Config::TYPE_NUMBER, 'SMTP 端口', 'SSL 通常 465，STARTTLS 通常 587', 30],
+        ['notify', 'mail_secure', 'ssl', Config::TYPE_STRING, '加密方式', 'ssl / tls / 空（明文，不推荐）', 40],
+        ['notify', 'mail_username', '', Config::TYPE_STRING, 'SMTP 账号', '发件邮箱账号', 50],
+        ['notify', 'mail_password', '', Config::TYPE_STRING, 'SMTP 密码', '邮箱授权码或密码', 60],
+        ['notify', 'mail_from', '', Config::TYPE_STRING, '发件邮箱', '显示为发件人的邮箱地址', 70],
+        ['notify', 'mail_from_name', 'Hyperf Admin', Config::TYPE_STRING, '发件人名称', '', 80],
+        ['notify', 'wecom_enabled', '0', Config::TYPE_BOOLEAN, '启用企业微信机器人', '开启后通知会推送到企业微信群机器人', 90],
+        ['notify', 'wecom_webhook', '', Config::TYPE_STRING, '企业微信 Webhook', '群机器人 Webhook 完整地址', 100],
+        ['notify', 'external_types', '["crontab","security"]', Config::TYPE_JSON, '外部渠道通知类型', '哪些类型的通知会转发到邮件/企微，可选 system/crontab/account/security', 110],
     ];
 
     public function run(): void

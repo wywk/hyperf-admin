@@ -39,6 +39,7 @@ services:
       LOGIN_LOG_RETENTION_DAYS: ${LOGIN_LOG_RETENTION_DAYS:-90}
     ports:
       - "${APP_PORT:-9501}:9501"
+      - "${WS_PORT:-9502}:9502"
     depends_on:
       mysql:
         condition: service_healthy

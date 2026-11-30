@@ -16,6 +16,10 @@ use App\Common\ApiCode;
 use App\Exception\BusinessException;
 use App\Model\Notification;
 use App\Model\User;
+use App\Service\Notification\MailChannel;
+use App\Service\Notification\NotificationDispatcher;
+use App\Service\Notification\NotificationMessage;
+use App\Service\Notification\WeComChannel;
 use Hyperf\Contract\StdoutLoggerInterface;
 use Throwable;
 
@@ -27,8 +31,16 @@ use Throwable;
  */
 class NotificationService
 {
-    public function __construct(protected StdoutLoggerInterface $logger)
-    {
+    public function __construct(
+        protected StdoutLoggerInterface $logger,
+        protected PushService $push,
+        protected NotificationDispatcher $dispatcher,
+        protected MailChannel $mailChannel,
+        protected WeComChannel $wecomChannel,
+    ) {
+        // 注册外部渠道（站内信不走这里，仍由本类直接写库）
+        $this->dispatcher->addChannel($this->mailChannel);
+        $this->dispatcher->addChannel($this->wecomChannel);
     }
 
     public function push(
@@ -79,7 +91,51 @@ class NotificationService
             Notification::query()->insert($rows);
         } catch (Throwable $e) {
             $this->logger->warning('站内消息写入失败：' . $e->getMessage());
+
+            return;
         }
+
+        // 实时推送 + 外部渠道：通知落库成功后执行，都是旁路能力，失败不影响业务。
+        /** @var array<int, string> $emails userId => email */
+        $emails = [];
+        if ($this->dispatcher->shouldDispatch($type)) {
+            /** @var array<int, object{id: int, email: string}> $users */
+            $users = User::query()->whereIn('id', $userIds)->get(['id', 'email'])->all();
+            foreach ($users as $u) {
+                $emails[(int) $u->id] = (string) ($u->email ?? '');
+            }
+        }
+
+        foreach ($userIds as $userId) {
+            // WebSocket 实时推送
+            $this->push->toUser($userId, 'notification', [
+                'title' => mb_substr($title, 0, 128),
+                'type' => $type,
+                'level' => $level,
+                'unread' => $this->unreadCount($userId),
+            ]);
+
+            // 邮件渠道（按用户发）
+            $this->dispatcher->dispatchToUser(new NotificationMessage(
+                $userId,
+                mb_substr($title, 0, 128),
+                mb_substr($content, 0, 500),
+                $type,
+                $level,
+                mb_substr($link, 0, 255),
+                $emails[$userId] ?? '',
+            ));
+        }
+
+        // 企业微信群机器人（整条通知发一次，不按用户重复）
+        $this->dispatcher->dispatchGroup(new NotificationMessage(
+            0,
+            mb_substr($title, 0, 128),
+            mb_substr($content, 0, 500),
+            $type,
+            $level,
+            mb_substr($link, 0, 255),
+        ));
     }
 
     /**

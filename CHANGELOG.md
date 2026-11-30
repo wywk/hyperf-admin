@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- WebSocket realtime push on a dedicated Swoole server (port 9502): JWT handshake auth, Redis-backed fd↔user mapping for multi-worker/multi-tab, automatic reconnect with exponential backoff, heartbeat
+- Realtime notifications to the header bell and forced logout on session kick (matched by token family ID)
+- Pluggable notification channels: SMTP mail (PHPMailer) and WeCom group robot webhook, dispatched by notification type via the config center; channel failures never block business flows
+- Internationalization (zh-CN / en-US) with vue-i18n: sidebar menu, header, login page, Element Plus locale, persisted language switcher
+- Workflow approval module (process definition / start / approve / reject / withdraw / audit trail) with RBAC permissions
+
 ## [1.0.0] - 2026-11-27
 
 First stable release. A full-featured admin scaffold built on Hyperf 3.1 + Swoole + Vue 3.

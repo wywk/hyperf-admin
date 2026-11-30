@@ -31,6 +31,7 @@ services:
       - ./:/opt/www
     ports:
       - "${APP_PORT:-9501}:9501"
+      - "${WS_PORT:-9502}:9502"
     environment:
       APP_ENV: dev
       SCAN_CACHEABLE: "false"

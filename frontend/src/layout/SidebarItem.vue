@@ -4,6 +4,7 @@
  * 菜单数据来自后端 /auth/me 返回的 menus 树，按角色过滤，无需前端再做权限判断。
  */
 import { computed, type Component } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Avatar,
   Box,
@@ -32,6 +33,13 @@ import {
 import type { MenuNode } from '@/types'
 
 const props = defineProps<{ node: MenuNode }>()
+
+const { t, te } = useI18n()
+/** 菜单文案：优先按权限 code 取翻译，缺失时回落后端返回的 name */
+const label = computed(() => {
+  const key = `menu.${props.node.code}`
+  return te(key) ? String(t(key)) : props.node.name
+})
 
 /** 权限表里填的图标名 → 组件。未收录的名字回落成默认图标 */
 const ICONS: Record<string, Component> = {
@@ -74,7 +82,7 @@ const index = computed(() =>
       <el-icon>
         <component :is="icon" />
       </el-icon>
-      <span>{{ node.name }}</span>
+      <span>{{ label }}</span>
     </template>
     <SidebarItem v-for="child in node.children" :key="child.id" :node="child" />
   </el-sub-menu>
@@ -83,6 +91,6 @@ const index = computed(() =>
     <el-icon>
       <component :is="icon" />
     </el-icon>
-    <template #title>{{ node.name }}</template>
+    <template #title>{{ label }}</template>
   </el-menu-item>
 </template>

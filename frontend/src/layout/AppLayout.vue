@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from '@/plugins/element'
 import { Bell, CaretBottom, Document, Expand, Fold, List, Moon, ShoppingCart, Sunny } from '@element-plus/icons-vue'
 import { useTheme } from '@/composables/theme'
+import { i18n, locales, setLocale, type Locale } from '@/i18n'
 
 const { isDark, toggle: toggleTheme } = useTheme()
 import { useAuthStore } from '@/stores/auth'
@@ -16,8 +18,11 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/api/notifications'
+import { emitUnauthorized } from '@/utils/session'
 import type { NotificationItem } from '@/types'
+import { realtime } from '@/utils/realtime'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -29,6 +34,13 @@ const activePath = computed(() => route.path)
 const currentTitle = computed(() => route.meta.title ?? '')
 const apiBase = API_BASE_URL
 
+// 当前语言（ref，切换后顶栏所有 t() 文案自动重算）
+const currentLocale = computed(() => i18n.global.locale.value)
+const currentLocaleLabel = computed(() => locales.find((l) => l.value === currentLocale.value)?.label ?? currentLocale.value)
+function onLocale(command: string): void {
+  if (command === 'zh-CN' || command === 'en-US') setLocale(command as Locale)
+}
+
 /** 菜单树来自后端 /auth/me，按角色过滤，前端不再维护菜单清单 */
 const menus = computed(() => auth.menus)
 
@@ -38,6 +50,8 @@ const recent = ref<NotificationItem[]>([])
 const recentLoading = ref(false)
 let pollTimer: number | undefined
 let jobPollTimer: number | undefined
+const unsubNotification = ref<(() => void) | null>(null)
+const unsubKicked = ref<(() => void) | null>(null)
 
 async function loadRecent(): Promise<void> {
   recentLoading.value = true
@@ -78,7 +92,7 @@ async function readAllNotifications(): Promise<void> {
 
   try {
     const result = await markAllNotificationsRead()
-    ElMessage.success(`已标记 ${result.updated} 条为已读`)
+    ElMessage.success(t('layout.markedRead', { count: result.updated }))
     await Promise.all([notify.refresh(), loadRecent()])
   } catch {
     // 请求层已提示
@@ -99,10 +113,10 @@ function timeAgo(value: string | null): string {
     return value
   }
   const diff = Math.floor((Date.now() - time) / 1000)
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  return `${Math.floor(diff / 86400)} 天前`
+  if (diff < 60) return t('notification.justNow')
+  if (diff < 3600) return t('notification.minutesAgo', { n: Math.floor(diff / 60) })
+  if (diff < 86400) return t('notification.hoursAgo', { n: Math.floor(diff / 3600) })
+  return t('notification.daysAgo', { n: Math.floor(diff / 86400) })
 }
 
 watch(bellVisible, (visible) => {
@@ -113,11 +127,30 @@ watch(bellVisible, (visible) => {
 
 onMounted(() => {
   void notify.refresh()
-  pollTimer = window.setInterval(() => void notify.refresh(), 60000)
+  // WS 在线时实时推送为主；这里降为 3 分钟兜底，覆盖断线重连间隙
+  pollTimer = window.setInterval(() => {
+    if (!realtime.isOpen) void notify.refresh()
+  }, 180000)
 
   // 顶栏任务角标：进行中的异步任务数，30 秒轮询
   void jobStore.refresh()
   jobPollTimer = window.setInterval(() => void jobStore.refresh(), 30000)
+
+  // 实时通知：收到推送立刻刷新未读数；面板打开时同步刷新列表
+  unsubNotification.value = realtime.on('notification', (data) => {
+    void notify.refresh()
+    if (bellVisible.value) void loadRecent()
+    const title = String(data.title ?? t('layout.notification'))
+    ElMessage({ message: title, type: 'info', duration: 2500 })
+  })
+
+  // 会话被踢：仅当是「当前会话」时强制登出，避免误伤同账号其它设备的在线会话
+  unsubKicked.value = realtime.on('kicked', (data) => {
+    const fid = String(data.fid ?? '')
+    if (fid && fid === realtime.familyId) {
+      emitUnauthorized()
+    }
+  })
 })
 
 onBeforeUnmount(() => {
@@ -127,6 +160,8 @@ onBeforeUnmount(() => {
   if (jobPollTimer) {
     window.clearInterval(jobPollTimer)
   }
+  unsubNotification.value?.()
+  unsubKicked.value?.()
 })
 
 async function onCommand(command: string): Promise<void> {
@@ -137,10 +172,10 @@ async function onCommand(command: string): Promise<void> {
 
   if (command === 'logout') {
     try {
-      await ElMessageBox.confirm('退出后需要重新登录，确定继续吗？', '退出登录', {
+      await ElMessageBox.confirm(t('layout.logoutTip'), t('layout.logout'), {
         type: 'warning',
-        confirmButtonText: '退出',
-        cancelButtonText: '取消',
+        confirmButtonText: t('layout.logoutConfirm'),
+        cancelButtonText: t('common.cancel'),
       })
     } catch {
       return
@@ -148,7 +183,7 @@ async function onCommand(command: string): Promise<void> {
 
     await auth.logout()
     notify.reset()
-    ElMessage.success('已退出登录')
+    ElMessage.success(t('layout.logout'))
     await router.replace({ name: 'login' })
   }
 }
@@ -191,26 +226,41 @@ async function onCommand(command: string): Promise<void> {
             </el-icon>
           </el-button>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/' }">{{ t('layout.home') }}</el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentTitle">{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
 
         <div class="header-right">
-          <el-tooltip :content="isDark ? '切换到浅色' : '切换到深色'" placement="bottom">
+          <el-tooltip :content="isDark ? t('layout.themeToLight') : t('layout.themeToDark')" placement="bottom">
             <el-button text circle class="theme-btn" @click="toggleTheme">
               <el-icon :size="16"><Moon v-if="!isDark" /><Sunny v-else /></el-icon>
             </el-button>
           </el-tooltip>
 
+          <!-- 语言切换 -->
+          <el-dropdown trigger="click" @command="onLocale">
+            <el-button text class="lang-btn">{{ currentLocaleLabel }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="item in locales"
+                  :key="item.value"
+                  :command="item.value"
+                  :disabled="item.value === currentLocale"
+                >{{ item.label }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
           <a class="doc-link" href="/shop" target="_blank" rel="noreferrer">
             <el-icon><ShoppingCart /></el-icon>
-            <span>手机商城</span>
+            <span>{{ t('layout.shop') }}</span>
           </a>
 
           <a class="doc-link" href="/api/docs" target="_blank" rel="noreferrer">
             <el-icon><Document /></el-icon>
-            <span>接口文档</span>
+            <span>{{ t('layout.apiDocs') }}</span>
           </a>
 
           <!-- 异步任务角标：有排队/执行中的任务时展示，点击进任务中心 -->
@@ -220,7 +270,7 @@ async function onCommand(command: string): Promise<void> {
             class="bell-badge"
             type="warning"
           >
-            <el-button text circle class="bell-btn" title="任务中心" @click="router.push({ name: 'jobs' })">
+            <el-button text circle class="bell-btn" :title="t('layout.jobCenter')" @click="router.push({ name: 'jobs' })">
               <el-icon :size="17"><List /></el-icon>
             </el-button>
           </el-badge>
@@ -234,7 +284,7 @@ async function onCommand(command: string): Promise<void> {
           >
             <template #reference>
               <el-badge :value="notify.unread" :max="99" :hidden="!notify.hasUnread" class="bell-badge">
-                <el-button text circle class="bell-btn" title="通知">
+                <el-button text circle class="bell-btn" :title="t('layout.notification')">
                   <el-icon :size="17"><Bell /></el-icon>
                 </el-button>
               </el-badge>
@@ -242,17 +292,17 @@ async function onCommand(command: string): Promise<void> {
 
             <div class="notify-panel">
               <div class="notify-head">
-                <span>通知</span>
+                <span>{{ t('layout.notification') }}</span>
                 <div>
                   <el-button link type="primary" size="small" :disabled="!notify.hasUnread" @click="readAllNotifications">
-                    全部已读
+                    {{ t('layout.markAllRead') }}
                   </el-button>
-                  <el-button link size="small" @click="goAllNotifications">查看全部</el-button>
+                  <el-button link size="small" @click="goAllNotifications">{{ t('layout.viewAll') }}</el-button>
                 </div>
               </div>
 
               <div v-if="recent.length === 0" class="notify-empty">
-                {{ recentLoading ? '加载中…' : '暂无消息' }}
+                {{ recentLoading ? t('common.loading') : t('layout.noMessages') }}
               </div>
               <ul v-else class="notify-list">
                 <li
@@ -280,8 +330,8 @@ async function onCommand(command: string): Promise<void> {
             </div>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                <el-dropdown-item command="profile">{{ t('layout.profile') }}</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>{{ t('layout.logout') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -397,6 +447,13 @@ async function onCommand(command: string): Promise<void> {
 
 .collapse-btn {
   padding: 4px;
+}
+
+.lang-btn {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--app-muted);
+  white-space: nowrap;
 }
 
 .doc-link {

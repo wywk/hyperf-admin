@@ -36,6 +36,7 @@ import { ElPagination } from 'element-plus/es/components/pagination/index'
 import { ElRadio, ElRadioButton, ElRadioGroup } from 'element-plus/es/components/radio/index'
 import { ElRow } from 'element-plus/es/components/row/index'
 import { ElOption, ElSelect } from 'element-plus/es/components/select/index'
+import { ElPopover } from 'element-plus/es/components/popover/index'
 import { ElSwitch } from 'element-plus/es/components/switch/index'
 import { ElTabPane, ElTabs } from 'element-plus/es/components/tabs/index'
 import { ElSpace } from 'element-plus/es/components/space/index'
@@ -84,6 +85,7 @@ const components: Component[] = [
   ElSubMenu,
   ElOption,
   ElPagination,
+  ElPopover,
   ElRadio,
   ElRadioButton,
   ElRadioGroup,

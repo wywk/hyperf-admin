@@ -37,6 +37,7 @@ use App\Controller\Api\SessionController;
 use App\Controller\Api\UserController;
 use App\Controller\Api\WorkflowController;
 use App\Controller\UploadServeController;
+use App\Controller\WsController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\OperationLogMiddleware;
 use Hyperf\HttpServer\Router\Router;
@@ -268,3 +269,8 @@ Router::addGroup('/api', function () {
     Router::post('/product/batch-delete', [ProductController::class, 'batchDestroy']);
 }, ['middleware' => [AuthMiddleware::class]]);
 // [gen:product] end
+
+// WebSocket：握手走独立 server，鉴权中间件把 token 校验结果写入 WsContext
+Router::addServer('websocket', function () {
+    Router::get('/ws', WsController::class);
+});
