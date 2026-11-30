@@ -109,6 +109,10 @@ class RbacSeeder extends Seeder
         'form.edit' => ['form', 'button', '编辑表单', '', '', 30],
         'form.delete' => ['form', 'button', '删除表单', '', '', 40],
 
+        'workflow' => ['tool', 'menu', '工作流审批', 'workflow', 'Finished', 15],
+        'workflow.use' => ['workflow', 'button', '发起与处理审批', '', '', 10],
+        'workflow.manage' => ['workflow', 'button', '管理审批流程', '', '', 20],
+
         'gen' => ['tool', 'menu', '代码生成', 'tool/gen', 'MagicStick', 20],
         'gen.view' => ['gen', 'button', '查看数据表', '', '', 10],
         'gen.create' => ['gen', 'button', '生成代码', '', '', 20],

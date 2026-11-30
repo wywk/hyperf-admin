@@ -35,6 +35,7 @@ use App\Controller\Api\ProductController;
 use App\Controller\Api\RoleController;
 use App\Controller\Api\SessionController;
 use App\Controller\Api\UserController;
+use App\Controller\Api\WorkflowController;
 use App\Controller\UploadServeController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\OperationLogMiddleware;
@@ -173,6 +174,19 @@ Router::addGroup('/api', function () {
     Router::delete('/dict/items/{id:\d+}', [DictController::class, 'destroyItem']);
     Router::post('/dict/batch', [DictController::class, 'batch']);
     Router::get('/dict/{code:[a-z][a-z0-9_]*}', [DictController::class, 'data']);
+
+    // 工作流：实例数据始终按申请人/审批任务隔离，流程定义需 workflow.manage。
+    Router::get('/workflows', [WorkflowController::class, 'workflows']);
+    Router::get('/workflows/users', [WorkflowController::class, 'users']);
+    Router::post('/workflows', [WorkflowController::class, 'store']);
+    Router::put('/workflows/{id:\d+}', [WorkflowController::class, 'update']);
+    Router::delete('/workflows/{id:\d+}', [WorkflowController::class, 'destroy']);
+    Router::get('/workflow/available', [WorkflowController::class, 'available']);
+    Router::get('/workflow/instances', [WorkflowController::class, 'index']);
+    Router::post('/workflow/instances/{id:\d+}', [WorkflowController::class, 'start']);
+    Router::get('/workflow/instances/{id:\d+}', [WorkflowController::class, 'detail']);
+    Router::post('/workflow/tasks/{id:\d+}', [WorkflowController::class, 'handle']);
+    Router::post('/workflow/instances/{id:\d+}/withdraw', [WorkflowController::class, 'withdraw']);
     // 操作日志中间件放 AuthMiddleware 之后：保证 user 已解析进协程上下文
 }, ['middleware' => [AuthMiddleware::class, OperationLogMiddleware::class]]);
 
