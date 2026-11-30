@@ -5,15 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-11-30
 
 ### Added
 
+- User management, online session management and a system config center (grouped config items with DB + Redis cache)
+- Department org tree with role-based data scope (all / dept / dept-and-children / self)
+- Notification center: header bell with unread badge, notification page, auto push on five business events
+- Login security pack: SVG captcha, password policy and TOTP two-factor verification
+- Async queue & job center: Redis queue, job ledger, async Excel export with header badge
+- Login risk assessment: new IP / unknown network segment / odd-hour detection with security alerts
+- System health monitoring: MySQL / Redis / runtime / queue / disk / crontab / API P95 latency in one view
+- Operation log field-level diff: before/after values side by side, sensitive fields masked
+- Workflow approval module (process definition / start / approve / reject / withdraw / audit trail) with RBAC permissions
 - WebSocket realtime push on a dedicated Swoole server (port 9502): JWT handshake auth, Redis-backed fd↔user mapping for multi-worker/multi-tab, automatic reconnect with exponential backoff, heartbeat
 - Realtime notifications to the header bell and forced logout on session kick (matched by token family ID)
 - Pluggable notification channels: SMTP mail (PHPMailer) and WeCom group robot webhook, dispatched by notification type via the config center; channel failures never block business flows
-- Internationalization (zh-CN / en-US) with vue-i18n: sidebar menu, header, login page, Element Plus locale, persisted language switcher
-- Workflow approval module (process definition / start / approve / reject / withdraw / audit trail) with RBAC permissions
+- Internationalization (zh-CN / en-US) with vue-i18n: sidebar menu, header, Element Plus locale, persisted language switcher
+- Quality gate CI (php-cs-fixer strict + phpstan + tests with coverage), issue/PR templates, SECURITY, CoC and `demo:seed` demo data command
+- Login audit Excel export; generator tree tables, detail drawer and batch delete; Docker Compose one-click deploy pack
+
+### Changed
+
+- README now ships with 8 core-page screenshots and a full-page preview GIF (zh/en)
 
 ## [1.0.0] - 2026-11-27
 
