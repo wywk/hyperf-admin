@@ -26,6 +26,7 @@ class ConfigSeeder extends Seeder
         ['basic', 'site_name', 'Hyperf Admin', Config::TYPE_STRING, '站点名称', '显示在登录页与浏览器标题', 10],
         ['basic', 'site_description', '开箱即用的 Hyperf 后台管理系统', Config::TYPE_STRING, '站点描述', '登录页副标题', 20],
         ['basic', 'page_size', '20', Config::TYPE_NUMBER, '默认分页大小', '列表页默认每页条数（1-100）', 30],
+        ['basic', 'frontend_url', 'http://localhost:5173', Config::TYPE_STRING, '前端站点地址', '第三方登录回调后 302 回该地址的 /login', 40],
 
         ['security', 'login_max_attempts', '5', Config::TYPE_NUMBER, '登录失败次数上限', '同一 IP + 用户名连续失败多少次后锁定，默认 5', 10],
         ['security', 'login_decay_seconds', '900', Config::TYPE_NUMBER, '登录锁定时长（秒）', '达到失败上限后锁定的秒数，默认 900（15 分钟）', 20],
@@ -55,6 +56,23 @@ class ConfigSeeder extends Seeder
         ['notify', 'wecom_enabled', '0', Config::TYPE_BOOLEAN, '启用企业微信机器人', '开启后通知会推送到企业微信群机器人', 90],
         ['notify', 'wecom_webhook', '', Config::TYPE_STRING, '企业微信 Webhook', '群机器人 Webhook 完整地址', 100],
         ['notify', 'external_types', '["crontab","security"]', Config::TYPE_JSON, '外部渠道通知类型', '哪些类型的通知会转发到邮件/企微，可选 system/crontab/account/security', 110],
+
+        // 第三方登录：Oauth 应用凭据与 LDAP 目录参数，默认全部关闭
+        ['social', 'social_github_enabled', '0', Config::TYPE_BOOLEAN, '启用 GitHub 登录', '开启前需填 Client ID 与 Client Secret，回调地址为 /api/auth/social/github/callback', 10],
+        ['social', 'social_github_client_id', '', Config::TYPE_STRING, 'GitHub Client ID', 'GitHub OAuth App 的 Client ID', 20],
+        ['social', 'social_github_client_secret', '', Config::TYPE_STRING, 'GitHub Client Secret', 'GitHub OAuth App 的 Client Secret', 30],
+        ['social', 'social_wecom_enabled', '0', Config::TYPE_BOOLEAN, '启用企业微信扫码登录', '开启前需填 CorpID / AgentID / Secret，回调地址为 /api/auth/social/wecom/callback', 40],
+        ['social', 'social_wecom_corp_id', '', Config::TYPE_STRING, '企业微信 CorpID', '企业微信管理后台的企业 ID', 50],
+        ['social', 'social_wecom_agent_id', '', Config::TYPE_STRING, '企业微信 AgentID', '自建应用的 AgentID', 60],
+        ['social', 'social_wecom_secret', '', Config::TYPE_STRING, '企业微信 Secret', '自建应用的 Secret', 70],
+        ['social', 'social_ldap_enabled', '0', Config::TYPE_BOOLEAN, '启用 LDAP 登录', '需 PHP 安装 ldap 扩展，登录页会出现 LDAP 登录入口', 80],
+        ['social', 'social_ldap_host', '', Config::TYPE_STRING, 'LDAP 服务器地址', '如 ldap.example.com，不含协议前缀', 90],
+        ['social', 'social_ldap_port', '389', Config::TYPE_NUMBER, 'LDAP 端口', 'LDAPS 通常为 636', 100],
+        ['social', 'social_ldap_ssl', '0', Config::TYPE_BOOLEAN, '使用 LDAPS', '开启后使用 ldaps:// 连接', 110],
+        ['social', 'social_ldap_base_dn', '', Config::TYPE_STRING, 'LDAP Base DN', '如 ou=people,dc=example,dc=com', 120],
+        ['social', 'social_ldap_bind_dn', '', Config::TYPE_STRING, 'LDAP 服务账号 DN', '用于搜索用户的只读账号，留空则匿名绑定', 130],
+        ['social', 'social_ldap_bind_password', '', Config::TYPE_STRING, 'LDAP 服务账号密码', '服务账号密码', 140],
+        ['social', 'social_ldap_filter', '(uid=%U)', Config::TYPE_STRING, 'LDAP 用户过滤器', '%U 会替换为输入账号，%u 为转义后的账号', 150],
     ];
 
     public function run(): void

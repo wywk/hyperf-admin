@@ -5,9 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Open platform endpoints reorganized into per-module controllers under `app/Controller/OpenApi/` (ping / users / departments / roles / dicts / notifications), with field allowlists and per-module scopes
+- New open scopes: `departments.read`, `roles.read`, `dicts.read`; new endpoints `GET /open/v1/users/{id}`, `GET /open/v1/departments`, `GET /open/v1/roles`, `GET /open/v1/dicts/{code}`
+
+### Changed
+
+- Open API scope mapping supports parameterized routes (`{id}` / `{code}`); replay nonce is keyed by unique `key_id` instead of the database id
+- `docs/openapi.md` reorganized by module with an extension guide for adding new modules
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
+
+- Third-party login: GitHub OAuth and WeCom QR login (state CSRF protection, one-time ticket for token exchange), LDAP directory login (form-based, optional LDAPS), auto-binding by email and auto-registration for new identities
+- Open platform: API Key management (issue/rotate/disable/delete, secret stored encrypted, shown once), HMAC-SHA256 request signature auth with timestamp tolerance and nonce replay protection, scope-based access control, `/open/v1` sample endpoints and per-call audit logs (see docs/openapi.md)
 
 - User management, online session management and a system config center (grouped config items with DB + Redis cache)
 - Department org tree with role-based data scope (all / dept / dept-and-children / self)

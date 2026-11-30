@@ -41,6 +41,7 @@ class ConfigService
         'security' => ['name' => '安全策略', 'sort' => 20],
         'audit' => ['name' => '审计与日志', 'sort' => 30],
         'notify' => ['name' => '通知渠道', 'sort' => 40],
+        'social' => ['name' => '第三方登录', 'sort' => 50],
     ];
 
     public function __construct(protected Redis $redis, protected StdoutLoggerInterface $logger)

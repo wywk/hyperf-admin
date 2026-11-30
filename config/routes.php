@@ -9,6 +9,7 @@ declare(strict_types=1);
  * @contact  group@hyperf.io
  * @license  https://github.com/hyperf/hyperf/blob/master/LICENSE
  */
+use App\Controller\Api\ApiKeyController;
 use App\Controller\Api\AuthController;
 use App\Controller\Api\CategoryController;
 use App\Controller\Api\ConfigController;
@@ -34,11 +35,19 @@ use App\Controller\Api\PermissionController;
 use App\Controller\Api\ProductController;
 use App\Controller\Api\RoleController;
 use App\Controller\Api\SessionController;
+use App\Controller\Api\SocialAuthController;
 use App\Controller\Api\UserController;
 use App\Controller\Api\WorkflowController;
+use App\Controller\OpenApi\DepartmentController as OpenDepartmentController;
+use App\Controller\OpenApi\DictController as OpenDictController;
+use App\Controller\OpenApi\NotificationController as OpenNotificationController;
+use App\Controller\OpenApi\PingController as OpenPingController;
+use App\Controller\OpenApi\RoleController as OpenRoleController;
+use App\Controller\OpenApi\UserController as OpenUserController;
 use App\Controller\UploadServeController;
 use App\Controller\WsController;
 use App\Middleware\AuthMiddleware;
+use App\Middleware\OpenApiAuthMiddleware;
 use App\Middleware\OperationLogMiddleware;
 use Hyperf\HttpServer\Router\Router;
 
@@ -59,6 +68,13 @@ Router::addGroup('/api', function () {
     Router::post('/auth/refresh', [AuthController::class, 'refresh']);
     Router::get('/auth/captcha', [AuthController::class, 'captcha']);
     Router::post('/auth/totp/verify', [AuthController::class, 'verifyTotp']);
+
+    // 第三方登录：渠道列表 / 授权跳转 / OAuth 回调 / ticket 换 token / LDAP 直连
+    Router::get('/auth/social/providers', [SocialAuthController::class, 'providers']);
+    Router::get('/auth/social/{provider:[a-z]+}/redirect', [SocialAuthController::class, 'redirect']);
+    Router::get('/auth/social/{provider:[a-z]+}/callback', [SocialAuthController::class, 'callback']);
+    Router::post('/auth/social/ticket', [SocialAuthController::class, 'ticket']);
+    Router::post('/auth/ldap-login', [SocialAuthController::class, 'ldapLogin']);
 
     // 表单公开接口：按标识取已发布 Schema、提交数据（渲染方可以是任意前端/静态页）
     Router::get('/form/{code:[a-z][a-z0-9_-]*}', [FormController::class, 'publicSchema']);
@@ -269,6 +285,37 @@ Router::addGroup('/api', function () {
     Router::post('/product/batch-delete', [ProductController::class, 'batchDestroy']);
 }, ['middleware' => [AuthMiddleware::class]]);
 // [gen:product] end
+
+// 开放平台 API Key 管理（需登录 + openapi.manage 权限，方法内校验）
+Router::addGroup('/api', function () {
+    Router::get('/open-keys/scopes', [ApiKeyController::class, 'scopes']);
+    Router::get('/open-keys', [ApiKeyController::class, 'index']);
+    Router::post('/open-keys', [ApiKeyController::class, 'create']);
+    Router::post('/open-keys/{id:\d+}/rotate', [ApiKeyController::class, 'rotate']);
+    Router::post('/open-keys/{id:\d+}/status', [ApiKeyController::class, 'status']);
+    Router::get('/open-keys/{id:\d+}/logs', [ApiKeyController::class, 'logs']);
+    Router::delete('/open-keys/{id:\d+}', [ApiKeyController::class, 'destroy']);
+}, ['middleware' => [AuthMiddleware::class]]);
+
+// 开放接口：按模块拆分为独立控制器，独立鉴权（API Key 签名），不走登录态
+Router::addGroup('/open/v1', function () {
+    // 自检
+    Router::get('/ping', [OpenPingController::class, 'ping']);
+
+    // 用户模块（users.read）
+    Router::get('/users', [OpenUserController::class, 'index']);
+    Router::get('/users/{id:\d+}', [OpenUserController::class, 'show']);
+
+    // 组织与权限基础数据（departments.read / roles.read）
+    Router::get('/departments', [OpenDepartmentController::class, 'index']);
+    Router::get('/roles', [OpenRoleController::class, 'index']);
+
+    // 数据字典（dicts.read）
+    Router::get('/dicts/{code:[a-z][a-z0-9_]*}', [OpenDictController::class, 'data']);
+
+    // 通知下发（notifications.push）
+    Router::post('/notifications', [OpenNotificationController::class, 'push']);
+}, ['middleware' => [OpenApiAuthMiddleware::class]]);
 
 // WebSocket：握手走独立 server，鉴权中间件把 token 校验结果写入 WsContext
 Router::addServer('websocket', function () {

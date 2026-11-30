@@ -29,6 +29,10 @@ class LoginLog extends Model
 
     public const EVENT_REFRESH_REPLAY = 'refresh_replay';
 
+    public const EVENT_SOCIAL_LOGIN = 'social_login';
+
+    public const EVENT_SOCIAL_FAILED = 'social_failed';
+
     /** 登录风控等级 */
     public const RISK_NORMAL = 0;
 

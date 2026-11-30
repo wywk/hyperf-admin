@@ -251,9 +251,12 @@ class AuthService
     }
 
     /**
+     * 登录收尾：更新登录时间、跑风控、写审计、签发 token 对。
+     * 账号密码、两步验证、第三方登录三条链路最终都汇聚到这里。
+     *
      * @return array<string, mixed>
      */
-    private function finishLogin(User $user, string $ip, string $userAgent): array
+    public function finishLogin(User $user, string $ip, string $userAgent): array
     {
         $user->last_login_at = date('Y-m-d H:i:s');
         $user->save();

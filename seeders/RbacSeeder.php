@@ -113,6 +113,9 @@ class RbacSeeder extends Seeder
         'workflow.use' => ['workflow', 'button', '发起与处理审批', '', '', 10],
         'workflow.manage' => ['workflow', 'button', '管理审批流程', '', '', 20],
 
+        'openapi' => ['tool', 'menu', '开放平台', 'tool/openapi', 'Connection', 18],
+        'openapi.manage' => ['openapi', 'button', '管理 API Key', '', '', 10],
+
         'gen' => ['tool', 'menu', '代码生成', 'tool/gen', 'MagicStick', 20],
         'gen.view' => ['gen', 'button', '查看数据表', '', '', 10],
         'gen.create' => ['gen', 'button', '生成代码', '', '', 20],

@@ -119,6 +119,12 @@ export const layoutRoutes: RouteRecordRaw[] = [
     meta: { title: '表单设计器', permission: 'form' },
   },
   {
+    path: 'tool/openapi',
+    name: 'openapi',
+    component: () => import('@/views/tool/openapi/index.vue'),
+    meta: { title: '开放平台', permission: 'openapi' },
+  },
+  {
     path: 'tool/gen',
     name: 'gen',
     component: () => import('@/views/tool/gen/index.vue'),

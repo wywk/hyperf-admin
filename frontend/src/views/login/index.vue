@@ -7,6 +7,7 @@ import { ElMessage } from '@/plugins/element'
 import { useAuthStore } from '@/stores/auth'
 import { RequestError } from '@/api/http'
 import { fetchCaptchaApi, verifyTotpApi } from '@/api/auth'
+import { exchangeSocialTicket, fetchSocialProviders, fetchSocialRedirect, ldapLogin, type SocialProvider } from '@/api/social'
 import type { LoginResult } from '@/types'
 
 const router = useRouter()
@@ -150,8 +151,66 @@ function backToPassword(): void {
   void refreshCaptcha()
 }
 
+/* ---------------- 第三方登录 / LDAP ---------------- */
+
+const socialProviders = ref<SocialProvider[]>([])
+const ldapForm = reactive({ username: '', password: '' })
+const ldapSubmitting = ref(false)
+const activeMode = ref<'password' | 'ldap'>('password')
+
+async function startSocial(provider: string): Promise<void> {
+  try {
+    // 回调必须回到后端完整地址，由后端校验 state 后 302 回前端 /login?social_ticket=
+    const redirectUri = `${window.location.origin}/api/auth/social/${provider}/callback`
+    const { url } = await fetchSocialRedirect(provider, redirectUri)
+    window.location.href = url
+  } catch (error) {
+    errorMessage.value = error instanceof RequestError ? error.message : '发起第三方登录失败'
+  }
+}
+
+async function submitLdap(): Promise<void> {
+  if (!ldapForm.username.trim() || !ldapForm.password) {
+    errorMessage.value = '请输入 LDAP 账号与密码'
+    return
+  }
+  ldapSubmitting.value = true
+  errorMessage.value = ''
+  try {
+    const result = await ldapLogin(ldapForm.username.trim(), ldapForm.password)
+    finishLogin(result)
+    await goAfterLogin()
+  } catch (error) {
+    errorMessage.value = error instanceof RequestError ? error.message : 'LDAP 登录失败'
+  } finally {
+    ldapSubmitting.value = false
+  }
+}
+
+/** OAuth 回调后：用 URL 上的一次性 ticket 换 token 完成登录 */
+async function consumeSocialTicket(): Promise<void> {
+  const ticket = route.query.social_ticket
+  if (typeof ticket !== 'string' || !ticket) {
+    return
+  }
+  try {
+    const result = await exchangeSocialTicket(ticket)
+    finishLogin(result)
+    await router.replace(window.location.pathname + '?')
+    await goAfterLogin()
+  } catch (error) {
+    errorMessage.value = error instanceof RequestError ? error.message : '第三方登录凭证无效'
+  }
+}
+
 onMounted(() => {
   void refreshCaptcha()
+  void consumeSocialTicket()
+  void fetchSocialProviders().then((r) => { socialProviders.value = r.providers }).catch(() => {})
+  const socialError = route.query.social_error
+  if (typeof socialError === 'string' && socialError) {
+    errorMessage.value = '第三方登录失败：' + socialError
+  }
 })
 </script>
 
@@ -190,8 +249,8 @@ onMounted(() => {
 
     <section class="panel">
       <div class="card">
-        <h2>账号登录</h2>
-        <p class="hint">请使用后台分配的账号登录</p>
+        <h2>{{ activeMode === 'ldap' ? 'LDAP 登录' : '账号登录' }}</h2>
+        <p class="hint">{{ activeMode === 'ldap' ? '使用企业目录账号登录' : '请使用后台分配的账号登录' }}</p>
 
         <el-alert
           v-if="errorMessage"
@@ -202,8 +261,20 @@ onMounted(() => {
           class="alert"
         />
 
+        <!-- LDAP 表单直连登录 -->
+        <el-form v-if="!totpToken && activeMode === 'ldap'" label-position="top" size="large" @submit.prevent="submitLdap">
+          <el-form-item label="LDAP 账号">
+            <el-input v-model="ldapForm.username" placeholder="请输入目录账号" autocomplete="username" @keyup.enter="submitLdap" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="ldapForm.password" type="password" placeholder="请输入密码" show-password autocomplete="current-password" @keyup.enter="submitLdap" />
+          </el-form-item>
+          <el-button type="primary" class="submit" :loading="ldapSubmitting" @click="submitLdap">登 录</el-button>
+          <el-button link class="back" @click="activeMode = 'password'; errorMessage = ''">返回账号登录</el-button>
+        </el-form>
+
         <el-form
-          v-if="!totpToken"
+          v-else-if="!totpToken"
           ref="formRef"
           :model="form"
           :rules="rules"
@@ -258,6 +329,22 @@ onMounted(() => {
           <el-button type="primary" class="submit" :loading="auth.submitting" @click="submit">
             {{ auth.submitting ? '登录中…' : '登 录' }}
           </el-button>
+
+          <!-- 第三方登录：渠道由后端配置中心决定，未启用则不显示 -->
+          <div v-if="socialProviders.some((p) => p.mode === 'oauth')" class="social-login">
+            <div class="divider"><span>其他登录方式</span></div>
+            <div class="social-buttons">
+              <el-button
+                v-for="item in socialProviders.filter((p) => p.mode === 'oauth')"
+                :key="item.provider"
+                class="social-btn"
+                :icon="item.provider === 'github' ? Key : Document"
+                @click="startSocial(item.provider)"
+              >
+                {{ item.provider === 'github' ? 'GitHub' : '企业微信' }}
+              </el-button>
+            </div>
+          </div>
         </el-form>
 
         <!-- 两步验证第二步：密码已经过了，这里只要 6 位动态码 -->
@@ -295,7 +382,12 @@ onMounted(() => {
           <el-button link class="back" @click="backToPassword">返回重新登录</el-button>
         </div>
 
-        <div v-if="!totpToken" class="accounts">
+        <!-- LDAP 表单登录入口 -->
+        <div v-if="!totpToken && activeMode === 'password' && socialProviders.some((p) => p.provider === 'ldap')" class="ldap-entry">
+          <el-button link type="primary" @click="activeMode = 'ldap'; errorMessage = ''">使用 LDAP 企业账号登录 →</el-button>
+        </div>
+
+        <div v-if="!totpToken && activeMode === 'password'" class="accounts">
           <span class="accounts-title">测试账号（点击填充）</span>
           <div class="account-list">
             <button
@@ -476,6 +568,41 @@ onMounted(() => {
 .back {
   width: 100%;
   margin-top: 10px;
+}
+
+.social-login {
+  margin-top: 18px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--app-border);
+}
+
+.social-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.social-btn {
+  flex: 1;
+}
+
+.ldap-entry {
+  margin-top: 14px;
+  text-align: center;
 }
 
 .accounts {
