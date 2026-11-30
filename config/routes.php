@@ -9,6 +9,7 @@ declare(strict_types=1);
  * @contact  group@hyperf.io
  * @license  https://github.com/hyperf/hyperf/blob/master/LICENSE
  */
+use App\Controller\Api\AiController;
 use App\Controller\Api\ApiKeyController;
 use App\Controller\Api\AuthController;
 use App\Controller\Api\BackupController;
@@ -39,6 +40,7 @@ use App\Controller\Api\SearchController;
 use App\Controller\Api\SessionController;
 use App\Controller\Api\SocialAuthController;
 use App\Controller\Api\UserController;
+use App\Controller\Api\WebAuthnController;
 use App\Controller\Api\WorkflowController;
 use App\Controller\OpenApi\DepartmentController as OpenDepartmentController;
 use App\Controller\OpenApi\DictController as OpenDictController;
@@ -77,6 +79,9 @@ Router::addGroup('/api', function () {
     Router::get('/auth/social/{provider:[a-z]+}/callback', [SocialAuthController::class, 'callback']);
     Router::post('/auth/social/ticket', [SocialAuthController::class, 'ticket']);
     Router::post('/auth/ldap-login', [SocialAuthController::class, 'ldapLogin']);
+    // WebAuthn 通行密钥：认证选项与登录验证无需登录态
+    Router::get('/auth/webauthn/options', [WebAuthnController::class, 'options']);
+    Router::post('/auth/webauthn/verify', [WebAuthnController::class, 'verify']);
 
     // 表单公开接口：按标识取已发布 Schema、提交数据（渲染方可以是任意前端/静态页）
     Router::get('/form/{code:[a-z][a-z0-9_-]*}', [FormController::class, 'publicSchema']);
@@ -91,6 +96,9 @@ Router::addGroup('/api', function () {
 
     // 全局搜索（仅需登录，结果为脱敏摘要）
     Router::get('/search', [SearchController::class, 'search']);
+    // AI 助手（需登录）
+    Router::get('/ai/bootstrap', [AiController::class, 'bootstrap']);
+    Router::post('/ai/chat', [AiController::class, 'chat']);
 
     // 数据库备份/恢复（控制器内做 backup.* 权限校验）
     Router::get('/backups', [BackupController::class, 'index']);
@@ -103,6 +111,11 @@ Router::addGroup('/api', function () {
     Router::post('/auth/totp/setup', [AuthController::class, 'setupTotp']);
     Router::post('/auth/totp/enable', [AuthController::class, 'enableTotp']);
     Router::post('/auth/totp/disable', [AuthController::class, 'disableTotp']);
+    // WebAuthn 通行密钥管理（需登录）
+    Router::post('/auth/webauthn/register/options', [WebAuthnController::class, 'registerOptions']);
+    Router::post('/auth/webauthn/register', [WebAuthnController::class, 'register']);
+    Router::get('/auth/webauthn/credentials', [WebAuthnController::class, 'credentials']);
+    Router::delete('/auth/webauthn/credentials/{id:\d+}', [WebAuthnController::class, 'remove']);
     Router::get('/auth/login-logs', [LoginLogController::class, 'index']);
     Router::get('/auth/login-logs/export', [LoginLogController::class, 'export']);
     Router::get('/operation-logs', [OperationLogController::class, 'index']);

@@ -142,6 +142,44 @@ class WorkflowTest extends TestCase
         $this->assertSame('提交申请', $detail['logs'][0]->comment);
     }
 
+    public function testOrSignPassesOnFirstApproval(): void
+    {
+        $definition = $this->definition([[(int) $this->approver1->id, (int) $this->approver2->id]], 'orsign');
+        $definition['schema']['nodes'][0]['type'] = 'or';
+        $workflow = $this->workflows->saveWorkflow($definition, (int) $this->applicant->id);
+
+        $instance = $this->workflows->start((int) $workflow->id, $this->applicant, ['title' => '或签测试']);
+        $this->assertSame(2, (int) WorkflowTask::query()->where('instance_id', $instance->id)->where('status', 0)->count());
+
+        // 或签：一人同意即通过，另一人的待办被取消，流程结束
+        $task = $this->pendingTask((int) $instance->id, (int) $this->approver1->id);
+        $this->workflows->handle((int) $task->id, $this->approver1, 'approve');
+        $instance->refresh();
+        $this->assertSame(WorkflowInstance::STATUS_APPROVED, (int) $instance->status);
+        $this->assertSame(0, (int) WorkflowTask::query()->where('instance_id', $instance->id)->where('status', 0)->count());
+    }
+
+    public function testCcAndConditionNodesAutoAdvance(): void
+    {
+        // 节点0：抄送（无需审批）→ 节点1：条件（amount>100 跳到节点3）→ 节点2：被跳过 → 节点3：审批
+        $definition = $this->definition([[], [], [], [(int) $this->approver2->id]], 'visual');
+        $definition['schema']['fields'][] = ['field' => 'amount', 'label' => '金额', 'type' => 'number', 'required' => false];
+        $definition['schema']['nodes'][0] = ['name' => '抄送', 'type' => 'cc', 'approver_ids' => [(int) $this->approver1->id]];
+        $definition['schema']['nodes'][1] = [
+            'name' => '金额条件', 'type' => 'condition', 'approver_ids' => [],
+            'condition' => ['field' => 'amount', 'operator' => 'gt', 'value' => '100', 'target' => 3],
+        ];
+        $definition['schema']['nodes'][2] = ['name' => '普通审批（应跳过）', 'type' => 'approval', 'approver_ids' => [(int) $this->approver1->id]];
+        $definition['schema']['nodes'][3] = ['name' => '高额审批', 'type' => 'approval', 'approver_ids' => [(int) $this->approver2->id]];
+        $workflow = $this->workflows->saveWorkflow($definition, (int) $this->applicant->id);
+
+        $instance = $this->workflows->start((int) $workflow->id, $this->applicant, ['title' => '条件测试', 'amount' => 500]);
+        // 应直接落到节点3（approver2），approver1 只有抄送通知、无待办
+        $this->assertSame(3, (int) $instance->current_step);
+        $this->assertSame(0, $this->todoCount($this->approver1));
+        $this->assertSame(1, $this->todoCount($this->approver2));
+    }
+
     public function testRejectCancelsPendingTasksAndWithdrawEndsInstance(): void
     {
         // 同一节点两个审批人（会签）：任一人驳回，整单结束

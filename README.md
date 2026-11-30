@@ -4,7 +4,7 @@
 
 **开箱即用的中后台管理系统** — Hyperf 3 (PHP 8.1 / Swoole) + Vue 3 + Element Plus + TypeScript
 
-树形 RBAC（菜单权限 + 按钮权限） · JWT 双 Token 认证 · 登录审计 · 操作日志 · 定时任务 · ECharts 数据大屏 · 全局搜索 · 数据库备份恢复 · 表单设计器 · Excel 导入导出 · 全栈 CRUD 代码生成器
+树形 RBAC（菜单权限 + 按钮权限） · JWT 双 Token 认证 · WebAuthn 通行密钥 · 登录审计 · 操作日志 · 可视化审批流 · 定时任务 · ECharts 数据大屏 · AI 助手 · 全局搜索 · 数据库备份恢复 · 表单设计器 · Excel 导入导出 · 全栈 CRUD 代码生成器
 
 [![CI](https://github.com/wywk/hyperf-admin/actions/workflows/ci.yml/badge.svg)](https://github.com/wywk/hyperf-admin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -81,6 +81,9 @@
 | 📊 数据可视化大屏 | ECharts 一屏总览：核心指标卡 + 业务趋势（写操作/登录/新增用户，近 14 日折线）、登录活跃度（成功/失败堆叠 + 24 小时时段分布 + 风险等级）、审批流转（状态占比 + 发起/办结趋势 + 审批人 Top）、用户角色分布与 MySQL/Redis/队列/磁盘/API P95 健康度；60 秒自动刷新、深浅主题自适应 |
 | 🔍 全局搜索 | 顶栏一处搜索用户 / 菜单 / 操作日志 / 登录日志 / 文件，300ms 防抖 + 并发竞态保护，按类型分组展示、点击直达对应页面；结果均为脱敏摘要、每类限量 |
 | 💾 数据库备份 / 恢复 | 纯 PDO 实现（不依赖 mysqldump），一键导出全表为 SQL（建表 + 批量 INSERT）、下载留存、从备份恢复（DROP + 重建）、删除；文件名白名单防路径穿越，恢复需 `backup.restore` 权限并二次确认 |
+| 🔑 通行密钥登录 | WebAuthn / Passkeys：指纹 · FaceID · 硬件密钥免密登录，自研 CBOR 解码 + ES256/RS256 签名验证，严格校验 origin / challenge / rpIdHash / signCount 防钓鱼与克隆；登录页一键登录，个人中心绑定/解绑多设备 |
+| 🧩 审批流程设计器 | 可视化流程编排：横向流程图 + 节点连线，支持审批（全部同意）/ 会签 / 或签（一人同意）/ 抄送 / 条件分支（按表单字段跳转），节点拖拽排序；引擎按图执行并记流转日志 |
+| 🤖 AI 助手 | 对接 OpenAI 兼容接口（配置中心填 Key/Base URL/模型即可，密钥不下发前端），顶栏侧边聊天抽屉 + 打字机流式体验；内置只读工具（function calling）：系统统计 / 配置摘要 / 文档检索，绝不执行写操作 |
 | 📊 Excel 导入导出 | 通用服务（openspout 流式读写）；代码生成器为每个模块自动生成 `/export` + `/import` 端点与前端按钮：按筛选导出全量、回导模板文件，导入逐行校验并返回失败行明细 |
 | 📖 接口文档 | 零依赖 OpenAPI 3.0 文档页（`/api/docs` 内置离线视图 + `/api/docs/redoc` Redoc 视图），随代码维护 |
 | 🎨 界面 | 数据可视化大屏（ECharts 折线/柱状/饼图 + 健康评分环）、深色模式（跟随系统 + 手动切换，偏好持久化） |

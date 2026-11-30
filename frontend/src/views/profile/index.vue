@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
 import { Lock, Iphone } from '@element-plus/icons-vue'
@@ -7,6 +7,10 @@ import { ElMessage, ElMessageBox } from '@/plugins/element'
 import { useAuthStore } from '@/stores/auth'
 import { changeOwnPassword } from '@/api/users'
 import { disableTotpApi, enableTotpApi, setupTotpApi } from '@/api/auth'
+import {
+  createCredential, webauthnCredentials, webauthnRegister, webauthnRegisterOptions,
+  webauthnRemove, bufferToBase64url, type CredentialSummary,
+} from '@/api/webauthn'
 import { getExpiresAt, getRefreshToken } from '@/utils/token'
 
 const auth = useAuthStore()
@@ -172,6 +176,62 @@ async function submitTotp(): Promise<void> {
     totpBusy.value = false
   }
 }
+
+/* ---------------- 通行密钥（WebAuthn） ---------------- */
+
+const passkeys = ref<CredentialSummary[]>([])
+const passkeyBusy = ref(false)
+const passkeyAvailable = ref(false)
+
+onMounted(() => { void loadPasskeys() })
+
+async function loadPasskeys(): Promise<void> {
+  try {
+    const [enabled, list] = await Promise.all([webauthnRegisterOptions().then(() => true).catch(() => false), webauthnCredentials()])
+    passkeyAvailable.value = enabled
+    passkeys.value = list
+  } catch {
+    // 未启用时接口返回 403，忽略即可
+  }
+}
+
+async function addPasskey(): Promise<void> {
+  if (!window.PublicKeyCredential) {
+    ElMessage.warning('当前浏览器不支持通行密钥')
+    return
+  }
+  passkeyBusy.value = true
+  try {
+    const options = await webauthnRegisterOptions()
+    const credential = await createCredential(options)
+    const response = credential.response as AuthenticatorAttestationResponse
+    await webauthnRegister({
+      clientDataJSON: bufferToBase64url(response.clientDataJSON),
+      attestationObject: bufferToBase64url(response.attestationObject),
+      device_name: `${navigator.platform || '设备'} 通行密钥`,
+      transports: response.getTransports ? response.getTransports() : [],
+    })
+    ElMessage.success('通行密钥已绑定')
+    await loadPasskeys()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '绑定失败，请重试')
+  } finally {
+    passkeyBusy.value = false
+  }
+}
+
+async function removePasskey(row: CredentialSummary): Promise<void> {
+  try {
+    await ElMessageBox.confirm(`确定解绑「${row.device_name}」吗？解绑后将无法用它登录。`, '解绑通行密钥', {
+      type: 'warning', confirmButtonText: '解绑', cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  await webauthnRemove(row.id)
+  ElMessage.success('已解绑')
+  await loadPasskeys()
+}
 </script>
 
 <template>
@@ -296,6 +356,22 @@ async function submitTotp(): Promise<void> {
               <el-icon><Iphone /></el-icon>
               <span>{{ totpEnabled ? '关闭两步验证' : '开启两步验证' }}</span>
             </el-button>
+          </div>
+
+          <!-- 通行密钥：需在配置中心启用 -->
+          <div v-if="passkeyAvailable" class="passkey-section">
+            <div class="passkey-head">
+              <span>通行密钥</span>
+              <el-button size="small" type="primary" plain :loading="passkeyBusy" @click="addPasskey">绑定设备</el-button>
+            </div>
+            <div v-if="passkeys.length === 0" class="text-muted pwd-tip">尚未绑定通行密钥，绑定后可用指纹 / FaceID / 硬件密钥免密登录。</div>
+            <div v-for="key in passkeys" :key="key.id" class="passkey-item">
+              <div>
+                <div class="passkey-name">{{ key.device_name }}</div>
+                <div class="text-muted passkey-meta">最近使用：{{ key.last_used_at || '从未' }}</div>
+              </div>
+              <el-button link type="danger" size="small" @click="removePasskey(key)">解绑</el-button>
+            </div>
           </div>
         </el-card>
       </el-col>
@@ -504,5 +580,41 @@ code.mono {
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 12px;
+}
+
+.passkey-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--app-border);
+}
+
+.passkey-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--app-border);
+}
+
+.passkey-item:last-child {
+  border-bottom: none;
+}
+
+.passkey-name {
+  font-size: 13px;
+}
+
+.passkey-meta {
+  font-size: 11px;
+  margin-top: 2px;
 }
 </style>

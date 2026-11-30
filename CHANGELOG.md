@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-11-30
+
+### Added
+
+- WebAuthn / Passkeys login: register and authenticate platform credentials (fingerprint / FaceID / hardware keys) via in-house CBOR decoder and ES256/RS256 signature verification, strict origin / challenge / rpIdHash / signCount checks against phishing and cloning; login-page passkey entry and profile bind/unbind management
+- Visual workflow designer: node graph editor with approval / countersign / or-sign / CC / condition-branch node types, drag-to-reorder and per-node configuration; engine advances through the graph with automatic CC/condition handling and audit logs (backward compatible with existing linear node definitions)
+- AI assistant: OpenAI-compatible chat endpoint configured via admin (key/base URL/model, secret never exposed to frontend), side chat drawer with typewriter streaming; read-only built-in function-calling tools (system stats / config summary / docs search)
 
 ## [1.2.0] - 2026-11-30
 

@@ -10,6 +10,9 @@ export interface WorkflowField {
 export interface WorkflowNode {
   name: string
   approver_ids: number[]
+  type?: 'approval' | 'countersign' | 'or' | 'cc' | 'condition'
+  position?: { x: number; y: number }
+  condition?: { field: string; operator: string; value: string | number; target: number | null }
 }
 
 export interface WorkflowDefinition {

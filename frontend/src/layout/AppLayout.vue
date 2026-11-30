@@ -13,6 +13,7 @@ import { useNotificationStore } from '@/stores/notifications'
 import { useJobStore } from '@/stores/jobs'
 import SidebarItem from '@/layout/SidebarItem.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
+import AiAssistant from '@/components/AiAssistant.vue'
 import { API_BASE_URL } from '@/api/http'
 import {
   fetchNotifications,
@@ -234,6 +235,7 @@ async function onCommand(command: string): Promise<void> {
 
         <div class="header-right">
           <GlobalSearch class="header-search" />
+          <AiAssistant />
 
           <el-tooltip :content="isDark ? t('layout.themeToLight') : t('layout.themeToDark')" placement="bottom">
             <el-button text circle class="theme-btn" @click="toggleTheme">

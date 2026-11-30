@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth'
 import { RequestError } from '@/api/http'
 import { fetchCaptchaApi, verifyTotpApi } from '@/api/auth'
 import { exchangeSocialTicket, fetchSocialProviders, fetchSocialRedirect, ldapLogin, type SocialProvider } from '@/api/social'
+import { credentialPayload, getCredential, webauthnOptions, webauthnVerify } from '@/api/webauthn'
 import type { LoginResult } from '@/types'
 
 const router = useRouter()
@@ -151,6 +152,40 @@ function backToPassword(): void {
   void refreshCaptcha()
 }
 
+/* ---------------- WebAuthn 通行密钥登录 ---------------- */
+
+const webauthnAvailable = ref(false)
+const webauthnSubmitting = ref(false)
+
+async function loginWithPasskey(): Promise<void> {
+  const username = form.username.trim()
+  if (!username) {
+    errorMessage.value = '请先输入用户名，再使用通行密钥登录'
+    return
+  }
+  if (!window.PublicKeyCredential) {
+    errorMessage.value = '当前浏览器不支持通行密钥，请使用最新版 Chrome / Edge / Safari'
+    return
+  }
+  webauthnSubmitting.value = true
+  errorMessage.value = ''
+  try {
+    const options = await webauthnOptions(username)
+    if (!options.enabled) {
+      errorMessage.value = '通行密钥登录未启用'
+      return
+    }
+    const credential = await getCredential(options)
+    const result = await webauthnVerify(credentialPayload(credential, username))
+    finishLogin(result)
+    await goAfterLogin()
+  } catch (error) {
+    errorMessage.value = error instanceof RequestError ? error.message : '通行密钥验证失败或未绑定该账号'
+  } finally {
+    webauthnSubmitting.value = false
+  }
+}
+
 /* ---------------- 第三方登录 / LDAP ---------------- */
 
 const socialProviders = ref<SocialProvider[]>([])
@@ -207,6 +242,7 @@ onMounted(() => {
   void refreshCaptcha()
   void consumeSocialTicket()
   void fetchSocialProviders().then((r) => { socialProviders.value = r.providers }).catch(() => {})
+  void webauthnOptions().then((r) => { webauthnAvailable.value = r.enabled }).catch(() => {})
   const socialError = route.query.social_error
   if (typeof socialError === 'string' && socialError) {
     errorMessage.value = '第三方登录失败：' + socialError
@@ -328,6 +364,17 @@ onMounted(() => {
 
           <el-button type="primary" class="submit" :loading="auth.submitting" @click="submit">
             {{ auth.submitting ? '登录中…' : '登 录' }}
+          </el-button>
+
+          <!-- 通行密钥登录：后端配置中心开启后出现 -->
+          <el-button
+            v-if="webauthnAvailable"
+            class="submit passkey-btn"
+            :loading="webauthnSubmitting"
+            @click="loginWithPasskey"
+          >
+            <el-icon><Key /></el-icon>
+            <span>使用通行密钥登录</span>
           </el-button>
 
           <!-- 第三方登录：渠道由后端配置中心决定，未启用则不显示 -->
@@ -537,6 +584,12 @@ onMounted(() => {
   width: 100%;
   margin-top: 4px;
   letter-spacing: 2px;
+}
+
+.passkey-btn {
+  margin-top: 10px;
+  letter-spacing: 1px;
+  font-weight: 500;
 }
 
 .captcha-row {

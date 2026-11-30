@@ -39,6 +39,10 @@ class ConfigSeeder extends Seeder
         ['security', 'password_expire_days', '0', Config::TYPE_NUMBER, '密码有效期（天）', '0 表示不过期；到期后登录不拦截，但个人中心会提示修改', 90],
         ['security', 'risk_enabled', '0', Config::TYPE_BOOLEAN, '登录风控', '登录成功时评估风险（新 IP / 陌生网段 / 异常时段），中高风险推安全提醒；默认关闭，可在配置中心开启', 100],
         ['security', 'risk_odd_hours', '23-6', Config::TYPE_STRING, '异常时段', '格式「起-止」小时（含首含尾，可跨零点），该时段登录会提升风险等级；留空关闭时段规则', 110],
+        ['security', 'webauthn_enabled', '0', Config::TYPE_BOOLEAN, '启用通行密钥登录', '开启后登录页出现「通行密钥登录」入口，用户可在个人中心绑定设备；生产环境须配置可信 origin', 120],
+        ['security', 'webauthn_rp_id', '', Config::TYPE_STRING, 'WebAuthn RP ID', '依赖方标识，一般是域名（不含协议和端口）；留空则自动取请求 Host', 130],
+        ['security', 'webauthn_rp_name', 'Hyperf Admin', Config::TYPE_STRING, 'WebAuthn 站点名称', '通行密钥注册时显示给用户的服务名', 140],
+        ['security', 'webauthn_origins', '', Config::TYPE_STRING, '可信 Origin 列表', '逗号分隔，如 https://admin.example.com,http://localhost:5173；留空则自动取请求来源', 150],
 
         ['audit', 'login_log_enabled', '1', Config::TYPE_BOOLEAN, '记录登录日志', '关闭后不再写 login_logs（不建议）', 10],
         ['audit', 'operation_log_enabled', '1', Config::TYPE_BOOLEAN, '记录操作日志', '关闭后不再写 operation_logs（不建议）', 20],
@@ -73,6 +77,16 @@ class ConfigSeeder extends Seeder
         ['social', 'social_ldap_bind_dn', '', Config::TYPE_STRING, 'LDAP 服务账号 DN', '用于搜索用户的只读账号，留空则匿名绑定', 130],
         ['social', 'social_ldap_bind_password', '', Config::TYPE_STRING, 'LDAP 服务账号密码', '服务账号密码', 140],
         ['social', 'social_ldap_filter', '(uid=%U)', Config::TYPE_STRING, 'LDAP 用户过滤器', '%U 会替换为输入账号，%u 为转义后的账号', 150],
+
+        // AI 助手：OpenAI 兼容接口，默认关闭；密钥仅存配置中心，不落到前端
+        ['ai', 'ai_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 助手', '开启后顶栏出现 AI 助手入口；需填 API Key 与 Base URL', 10],
+        ['ai', 'ai_base_url', 'https://api.openai.com/v1', Config::TYPE_STRING, 'API Base URL', 'OpenAI 兼容接口地址，如 https://api.openai.com/v1 或中转地址', 20],
+        ['ai', 'ai_api_key', '', Config::TYPE_STRING, 'API Key', '大模型服务的 API Key（仅服务端使用，不会下发前端）', 30],
+        ['ai', 'ai_model', 'gpt-4o-mini', Config::TYPE_STRING, '模型名称', '如 gpt-4o-mini / deepseek-chat / qwen-plus', 40],
+        ['ai', 'ai_temperature', '0.3', Config::TYPE_NUMBER, '温度', '0-1，越低回答越稳定', 50],
+        ['ai', 'ai_max_tokens', '1024', Config::TYPE_NUMBER, '最大返回 token', '单次回复的 token 上限', 60],
+        ['ai', 'ai_system_prompt', '你是 Hyperf Admin 后台管理系统的智能助手，熟悉 RBAC 权限、用户管理、审批流、系统运维等模块。回答简洁、准确，用中文。', Config::TYPE_STRING, '系统提示词', '定义 AI 助手的角色与回答风格', 70],
+        ['ai', 'ai_tools_enabled', '1', Config::TYPE_BOOLEAN, '启用内置工具', '允许助手查询系统统计、配置摘要与文档（只读），不会执行写操作', 80],
     ];
 
     public function run(): void

@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from '@/plugins/element'
 import { useAuthStore } from '@/stores/auth'
+import WorkflowDesigner from '@/components/WorkflowDesigner.vue'
 import { Delete, Plus, Refresh, Setting } from '@element-plus/icons-vue'
 import {
   deleteWorkflow, getWorkflowDetail, handleWorkflowTask, listAvailableWorkflows, listInstances,
@@ -54,7 +55,7 @@ function launch(row: WorkflowDefinition): void {
 
 async function openEditor(item?: WorkflowDefinition): Promise<void> {
   users.value = await listWorkflowUsers()
-  const source = item ?? { name: '', code: '', description: '', status: 1, schema: { fields: [], nodes: [{ name: '部门审批', approver_ids: [] }] } }
+  const source = item ?? { name: '', code: '', description: '', status: 1, schema: { fields: [], nodes: [{ name: '部门审批', type: 'approval' as const, approver_ids: [] }] } }
   form.id = item?.id
   form.name = source.name
   form.code = source.code
@@ -67,9 +68,7 @@ async function openEditor(item?: WorkflowDefinition): Promise<void> {
 function addField(): void {
   form.schema?.fields.push({ field: `field_${(form.schema.fields.length ?? 0) + 1}`, label: '', type: 'input', required: false })
 }
-function addNode(): void { form.schema?.nodes.push({ name: `审批节点${(form.schema.nodes.length ?? 0) + 1}`, approver_ids: [] }) }
 function removeField(index: number): void { form.schema?.fields.splice(index, 1) }
-function removeNode(index: number): void { form.schema?.nodes.splice(index, 1) }
 
 async function saveDefinition(): Promise<void> {
   try {
@@ -207,12 +206,13 @@ onMounted(async () => {
           <el-select v-model="field.type"><el-option label="单行文本" value="input" /><el-option label="多行文本" value="textarea" /><el-option label="数字" value="number" /><el-option label="日期" value="date" /></el-select>
           <el-checkbox v-model="field.required">必填</el-checkbox><el-button text type="danger" :icon="Delete" @click="removeField(index)" />
         </div>
-        <div class="editor-title"><strong>审批节点（依次流转）</strong><el-button size="small" :icon="Plus" @click="addNode">添加节点</el-button></div>
-        <div v-for="(node, index) in form.schema?.nodes" :key="index" class="config-row node-row">
-          <el-input v-model="node.name" placeholder="节点名称" />
-          <el-select v-model="node.approver_ids" multiple filterable placeholder="选择审批人"><el-option v-for="user in users" :key="user.id" :label="user.nickname || user.username" :value="user.id" /></el-select>
-          <el-button text type="danger" :icon="Delete" :disabled="form.schema?.nodes.length === 1" @click="removeNode(index)" />
-        </div>
+        <div class="editor-title"><strong>审批流程设计</strong></div>
+        <WorkflowDesigner
+          v-if="form.schema"
+          :nodes="form.schema.nodes"
+          :users="users"
+          :fields="form.schema.fields ?? []"
+        />
       </el-form>
       <template #footer><el-button @click="editorVisible = false">取消</el-button><el-button type="primary" @click="saveDefinition">保存流程</el-button></template>
     </el-dialog>

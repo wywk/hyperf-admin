@@ -66,6 +66,12 @@ Login page: ![](docs/screenshots/login.png)
 | 📁 File management | Storage driver abstraction (local driver out of the box; implement `DriverInterface` for OSS/S3/COS), upload whitelist + size limit + real MIME sniffing, public URLs, thumbnail preview |
 | 📚 Data dictionary | Two-level dict types + items; business reads select options via `/api/dict/{code}` / `/api/dict/batch` (Redis-cached, invalidated on writes) |
 | 📊 Excel import/export | Generic service (openspout streaming); the code generator adds `/export` + `/import` endpoints and frontend buttons to every module: full-dataset export with filters, template round-trip import with per-row validation and failure detail report |
+| 📊 Data visualization | ECharts all-in-one screen: metric cards, 14-day business/login trends, workflow flow, role distribution and MySQL/Redis/queue/disk/API P95 health; 60s auto-refresh, theme-aware |
+| 🔍 Global search | Header search across users / menus / operation & login logs / files, 300ms debounce, grouped results and deep links, masked summaries |
+| 💾 Database backup/restore | Pure-PDO dump (no mysqldump needed): export full schema+data to SQL, download, restore, delete; filename allowlist against path traversal, `backup.restore` permission + confirmation |
+| 🔑 Passkey login | WebAuthn / Passkeys: fingerprint · FaceID · hardware keys, in-house CBOR decoding + ES256/RS256 signature verification with strict origin/challenge/rpIdHash/signCount checks; bind/unbind devices in profile |
+| 🧩 Workflow designer | Visual flow builder: node graph with approval / countersign / or-sign / CC / condition branches (route by form field) and drag-to-reorder; engine executes the graph with audit logs |
+| 🤖 AI assistant | OpenAI-compatible API (configure key/base URL/model in admin, secret never sent to browser), side chat drawer with typewriter streaming; read-only built-in tools (function calling): system stats / config summary / docs search |
 | 📖 API docs | Zero-dependency OpenAPI 3.0 doc page (`/api/docs`), maintained alongside code via lightweight `Sw*` attributes |
 | 🐳 Deployment | Production Dockerfile (layered caching / health check / auto-migration on boot) + `docker-compose.prod.yml` one-command stack |
 
