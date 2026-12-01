@@ -1,0 +1,66 @@
+name: Backfill Releases
+
+# 从 CHANGELOG.md 为每个版本生成 Release 正文：
+# - 已存在对应 tag 的 Release 则更新正文；不存在则补建（如 v1.0.0）。
+# 触发：手动 workflow_dispatch；以及本文件被推送时自动跑一次（用于批量回填）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/backfill-releases.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    name: Backfill release notes from CHANGELOG
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create or update Releases from CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          repo="wywk/hyperf-admin"
+
+          # 从 CHANGELOG 提取版本列表（awk 反转为从旧到新，便于串 compare 链接）
+          versions=$(grep -E '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | sed -E 's/^## \[([0-9.]+)\].*/\1/' | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
+
+          prev=""
+          for ver in $versions; do
+            tag="v${ver}"
+            ver_re="${ver//./\\.}"
+
+            # 提取该版本章节正文，剔除链接定义行（如 [1.0.0]: https://...）
+            body="$(awk -v ver_re="$ver_re" '
+              $0 ~ "^## \\[" ver_re "\\]" {flag=1; next}
+              /^## \[/ {flag=0}
+              flag && $0 !~ /^\[[0-9]+\.[0-9]+\.[0-9]+\]:/ {print}
+            ' CHANGELOG.md)"
+            printf '%s\n' "$body" > body.md
+
+            # 保留 Full Changelog 对比链接（首个版本无上一版，跳过）
+            if [ -n "$prev" ]; then
+              {
+                echo ""
+                echo "**Full Changelog**: https://github.com/${repo}/compare/v${prev}...v${ver}"
+              } >> body.md
+            fi
+
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release edit "$tag" --repo "$repo" --title "Release ${tag}" --notes-file body.md
+              echo "updated ${tag}"
+            else
+              gh release create "$tag" --repo "$repo" --title "Release ${tag}" --notes-file body.md
+              echo "created ${tag}"
+            fi
+
+            prev="$ver"
+          done
