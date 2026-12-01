@@ -49,6 +49,22 @@ async function scrollToBottom(): Promise<void> {
   scrollRef.value?.scrollTo({ top: scrollRef.value.scrollHeight, behavior: 'smooth' })
 }
 
+/**
+ * 轻量 Markdown 渲染：先转义全部 HTML（防 XSS），再只放行加粗与行内代码。
+ * 未闭合的 `**` 会原样保留，避免打字机流式输出时吞掉后续文字。
+ */
+function renderMarkdown(text: string): string {
+  if (!text) return ''
+  let html = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+  html = html.replace(/`([^`\n]+)`/g, '<code class="md-code">$1</code>')
+  html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+  return html
+}
+
 /** 打字机效果：把文本逐字渲染，营造流式体验 */
 async function typeOut(text: string, target: { content: string }): Promise<void> {
   const step = Math.max(1, Math.ceil(text.length / 60))
@@ -244,7 +260,7 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <div ref="scrollRef" class="ai-messages">
           <div v-for="(msg, index) in messages" :key="index" class="ai-msg" :class="msg.role">
             <div class="bubble">
-              <div class="bubble-content">{{ msg.content }}<span v-if="sending && index === messages.length - 1" class="cursor" /></div>
+              <div class="bubble-content"><span v-if="msg.role === 'assistant'" v-html="renderMarkdown(msg.content)" /><template v-else>{{ msg.content }}</template><span v-if="sending && index === messages.length - 1" class="cursor" /></div>
               <div v-if="msg.tools && msg.tools.length" class="tool-tags">
                 <el-tag v-for="t in msg.tools" :key="t" size="small" type="info" effect="plain">
                   <el-icon><Promotion /></el-icon> {{ toolLabels[t] || t }}
@@ -374,6 +390,9 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 .ai-msg.user { justify-content: flex-end; }
 .ai-msg.assistant { justify-content: flex-start; }
 .bubble { max-width: 88%; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+.bubble-content strong { font-weight: 600; color: var(--app-text); }
+.md-code { font-family: monospace; font-size: 12px; background: rgba(99, 102, 241, 0.1); color: #6366f1; padding: 1px 5px; border-radius: 4px; white-space: pre-wrap; }
+.ai-msg.user .md-code { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .ai-msg.user .bubble { background: #6366f1; color: #fff; border-bottom-right-radius: 3px; }
 .ai-msg.assistant .bubble { background: var(--app-bg, #f4f5f7); color: var(--app-text); border-bottom-left-radius: 3px; }
 .tool-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
