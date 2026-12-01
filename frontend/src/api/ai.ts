@@ -6,6 +6,8 @@ export interface AiBootstrap {
   greeting: string
   codegen_enabled: boolean
   rag_enabled: boolean
+  gateway_enabled?: boolean
+  gateway_fallback?: boolean
 }
 
 export interface ChatMessage {

@@ -91,6 +91,12 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_embedding_model', 'text-embedding-3-small', Config::TYPE_STRING, '向量模型', '用于文档与问题向量化的模型（OpenAI 兼容 /embeddings 接口）', 100],
         ['ai', 'ai_rag_top_k', '4', Config::TYPE_NUMBER, '检索片段数', '语义检索返回的最相关片段数量（1-10）', 110],
         ['ai', 'ai_codegen_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 生成代码', '开启后助手可把自然语言需求转成 CRUD 模块；生成仍需用户预览确认且需 gen.create 权限', 120],
+        // relay 网关：开启后纯文本对话走 relay（重试 + 降级 + 结构化日志 + token 统计）；工具调用/代码生成/RAG 不受影响
+        ['ai', 'ai_gateway_enabled', '0', Config::TYPE_BOOLEAN, '启用 relay 对话网关', '开启后纯文本对话经 relay 客户端发送，自动重试、支持备用模型降级并记录 token 用量', 125],
+        // 备用模型（relay 降级链）：三项都填齐后，主模型重试耗尽会自动切换到备用模型
+        ['ai', 'ai_fallback_base_url', '', Config::TYPE_STRING, '备用 API Base URL', 'relay 网关降级用；留空则不启用降级', 130],
+        ['ai', 'ai_fallback_api_key', '', Config::TYPE_STRING, '备用 API Key', 'relay 网关降级用（仅服务端，不下发前端）', 140],
+        ['ai', 'ai_fallback_model', '', Config::TYPE_STRING, '备用模型名称', 'relay 网关降级用，如 deepseek-chat；可与主模型不同', 150],
     ];
 
     public function run(): void

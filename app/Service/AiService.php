@@ -39,6 +39,7 @@ class AiService
         protected ConfigService $config,
         protected DashboardService $dashboard,
         protected AiRagService $rag,
+        protected RelayGatewayService $gateway,
         ClientFactory $clientFactory
     ) {
         $this->http = $clientFactory->create(['timeout' => 60]);
@@ -54,17 +55,22 @@ class AiService
     /**
      * 前端入口状态（不含任何密钥）。
      *
-     * @return array{enabled: bool, model: string, greeting: string, codegen_enabled: bool, rag_enabled: bool}
+     * @return array{enabled: bool, model: string, greeting: string, codegen_enabled: bool, rag_enabled: bool, gateway_enabled: bool, gateway_fallback: bool}
      */
     public function bootstrap(): array
     {
         $enabled = $this->isEnabled();
+        $gatewayEnabled = $enabled
+            && $this->config->bool('ai_gateway_enabled', false)
+            && $this->gateway->isConfigured();
 
         return [
             'enabled' => $enabled,
             'model' => $enabled ? $this->config->string('ai_model', 'gpt-4o-mini') : '',
             'codegen_enabled' => $enabled && $this->config->bool('ai_codegen_enabled', false),
             'rag_enabled' => $this->rag->isEnabled(),
+            'gateway_enabled' => $gatewayEnabled,
+            'gateway_fallback' => $gatewayEnabled && $this->gateway->hasFallback(),
             'greeting' => $enabled
                 ? '你好，我是管理助手。可以问我系统运行状况、用户/审批统计，或查询使用文档。'
                 : 'AI 助手未启用，请在「系统配置 → AI 助手」中填写 API Key 并开启。',
@@ -93,6 +99,21 @@ class AiService
         foreach (array_slice($messages, -self::MAX_HISTORY) as $msg) {
             $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
             $payloadMessages[] = ['role' => $role, 'content' => mb_substr((string) ($msg['content'] ?? ''), 0, 4000)];
+        }
+
+        // 网关模式（ai_gateway_enabled）：纯文本对话走 relay，享受重试 / 降级链 /
+        // 结构化日志 / token 统计。工具调用、代码生成、RAG 仍走下方原实现，
+        // 因为 relay 的响应只保留 content、不保留 tool_calls。
+        if ($this->config->bool('ai_gateway_enabled', false) && $this->gateway->isConfigured()) {
+            $result = $this->gateway->chat($payloadMessages);
+            return [
+                'content' => trim($result['content']),
+                'tools_used' => [],
+                'model' => $result['model'],
+                'sources' => [],
+                'provider' => $result['provider'],
+                'usage' => $result['usage'],
+            ];
         }
 
         $tools = $this->config->bool('ai_tools_enabled', true) ? $this->toolDefinitions() : [];

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Integrated `relay-php/relay` as an optional LLM gateway for plain-text AI chat (`ai_gateway_enabled`): built-in retry with linear backoff, provider fallback chain and structured logs (`relay.chat.ok` / `relay.chat.retry`), plus token usage. Function calling, AI code generation and RAG embeddings remain on the existing implementation.
+- Optional fallback model config (`ai_fallback_base_url` / `ai_fallback_api_key` / `ai_fallback_model`) for the relay fallback chain, with a model-id override decorator for cross-provider fallback.
+
 ## [1.4.1] - 2026-12-01
 
 ### Fixed

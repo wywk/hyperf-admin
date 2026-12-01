@@ -17,6 +17,8 @@ const greeting = ref('')
 const model = ref('')
 const codegenEnabled = ref(false)
 const ragEnabled = ref(false)
+const gatewayEnabled = ref(false)
+const gatewayFallback = ref(false)
 const tab = ref<'chat' | 'codegen' | 'kb'>('chat')
 
 const input = ref('')
@@ -32,6 +34,8 @@ onMounted(async () => {
     model.value = boot.model
     codegenEnabled.value = boot.codegen_enabled
     ragEnabled.value = boot.rag_enabled
+    gatewayEnabled.value = boot.gateway_enabled ?? false
+    gatewayFallback.value = boot.gateway_fallback ?? false
     if (boot.enabled && boot.greeting) {
       messages.value = [{ role: 'assistant', content: boot.greeting }]
     }
@@ -214,7 +218,10 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <el-icon class="ai-avatar"><ChatDotRound /></el-icon>
         <div>
           <div class="ai-name">AI 助手 <span v-if="model" class="ai-model">{{ model }}</span></div>
-          <div class="ai-status"><span class="dot" /> {{ enabled ? '在线' : '未启用' }}</div>
+          <div class="ai-status">
+            <span class="dot" /> {{ enabled ? '在线' : '未启用' }}
+            <span v-if="gatewayEnabled" class="ai-gateway-tag">relay 网关{{ gatewayFallback ? ' · 降级就绪' : '' }}</span>
+          </div>
         </div>
       </div>
       <el-button v-if="!embedded" text :icon="Close" @click="emit('close')" />
@@ -353,6 +360,7 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 .ai-model { font-size: 11px; color: var(--app-muted); font-weight: 400; margin-left: 4px; }
 .ai-status { font-size: 11px; color: var(--app-muted); margin-top: 2px; }
 .ai-status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; margin-right: 4px; }
+.ai-gateway-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-size: 10px; line-height: 15px; }
 .ai-tabs { display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--app-border); }
 .ai-tabs button { padding: 8px 14px; border: none; background: transparent; cursor: pointer; color: var(--app-muted); font-size: 13px; border-bottom: 2px solid transparent; }
 .ai-tabs button.active { color: #6366f1; border-bottom-color: #6366f1; font-weight: 600; }
