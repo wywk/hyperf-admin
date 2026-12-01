@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e7a6d7ac14570fffb68b8eed8356f52d",
+    "content-hash": "7b734cb0916410aebab0bccfbc33f26f",
     "packages": [
         {
             "name": "carbonphp/carbon-doctrine-types",
@@ -5203,27 +5203,27 @@
         },
         {
             "name": "relay-php/relay",
-            "version": "v0.2.0",
+            "version": "v0.5.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/wywk/relay-php.git",
-                "reference": "55f5240bac1cc5d506adc1f16788d236a9438bcd"
+                "reference": "b8362337fbf92bf114a37bf9c37eb4715cc5f530"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/wywk/relay-php/zipball/55f5240bac1cc5d506adc1f16788d236a9438bcd",
-                "reference": "55f5240bac1cc5d506adc1f16788d236a9438bcd",
+                "url": "https://api.github.com/repos/wywk/relay-php/zipball/b8362337fbf92bf114a37bf9c37eb4715cc5f530",
+                "reference": "b8362337fbf92bf114a37bf9c37eb4715cc5f530",
                 "shasum": ""
             },
             "require": {
                 "guzzlehttp/guzzle": "^7.9",
-                "php": "^8.1",
+                "php": "^7.4 || ^8.0",
                 "psr/http-client": "^1.0",
-                "psr/http-message": "^2.0",
-                "psr/log": "^3.0"
+                "psr/http-message": "^1.0 || ^2.0",
+                "psr/log": "^1.1 || ^2.0 || ^3.0"
             },
             "require-dev": {
-                "phpunit/phpunit": "^10.5 || ^11.5"
+                "phpunit/phpunit": "^9.6 || ^10.5 || ^11.5"
             },
             "type": "library",
             "autoload": {
@@ -5248,9 +5248,9 @@
             ],
             "support": {
                 "issues": "https://github.com/wywk/relay-php/issues",
-                "source": "https://github.com/wywk/relay-php/tree/v0.2.0"
+                "source": "https://github.com/wywk/relay-php/tree/v0.5.0"
             },
-            "time": "2026-12-01T02:49:44+00:00"
+            "time": "2026-12-01T03:37:38+00:00"
         },
         {
             "name": "swow/psr7-plus",

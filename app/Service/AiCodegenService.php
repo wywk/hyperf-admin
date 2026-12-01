@@ -14,16 +14,14 @@ namespace App\Service;
 
 use App\Common\ApiCode;
 use App\Exception\BusinessException;
-use GuzzleHttp\Client;
 use Hyperf\DbConnection\Db;
-use Hyperf\Guzzle\ClientFactory;
 use Throwable;
 
 /**
  * AI 代码生成：自然语言 → 结构化模块定义 → 预览 → 确认后落盘。
  *
  * 安全边界：
- * - 大模型只负责「填字段」（function calling 强制结构化输出），不直接产出可执行代码
+ * - 大模型只负责「填字段」（relay JSON Schema 结构化输出 + 客户端校验），不直接产出可执行代码
  * - 所有标识（模块名/字段名/控件类型）服务端白名单校验，防止路径穿越与代码注入
  * - 生成走「预览 + 确认」两步，写入复用既有 CodeGeneratorService 的成熟模板
  * - 需显式开启 ai_codegen_enabled，且接口层校验 gen.create 权限
@@ -37,14 +35,11 @@ class AiCodegenService
 
     private const RESERVED_FIELDS = ['id', 'created_at', 'updated_at', 'deleted_at'];
 
-    protected Client $http;
-
     public function __construct(
         protected ConfigService $config,
         protected CodeGeneratorService $generator,
-        ClientFactory $clientFactory
+        protected RelayGatewayService $gateway
     ) {
-        $this->http = $clientFactory->create(['timeout' => 60]);
     }
 
     public function isEnabled(): bool
@@ -57,7 +52,8 @@ class AiCodegenService
 
     /**
      * 第一步：用大模型把自然语言需求解析成结构化模块定义。
-     * 强制 function calling，模型只能按 schema 填字段，无法输出任意代码。
+     * 通过 relay 的 JSON Schema 结构化输出约束模型只填字段，无法输出任意代码；
+     * 坏 JSON / 校验失败由 relay 自动重试并在降级链上切换 provider。
      *
      * @return array<string, mixed>
      */
@@ -67,67 +63,40 @@ class AiCodegenService
             throw new BusinessException(ApiCode::FAILED, 'AI 生成代码未启用，请在「系统配置 → AI 助手」中开启并填写 API Key');
         }
 
-        $tools = [[
-            'type' => 'function',
-            'function' => [
-                'name' => 'propose_module',
-                'description' => '根据用户描述，规划一个后台 CRUD 管理模块。只填写字段元数据，不要生成任何代码。',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'module' => ['type' => 'string', 'description' => '小写字母开头的模块标识，如 mall_goods'],
-                        'title' => ['type' => 'string', 'description' => '菜单/页面中文名称，如 商品管理'],
-                        'description' => ['type' => 'string', 'description' => '模块用途说明'],
-                        'fields' => [
-                            'type' => 'array',
-                            'description' => '业务字段列表（不含 id/时间字段）',
-                            'items' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'name' => ['type' => 'string', 'description' => '数据库列名，小写字母/数字/下划线'],
-                                    'label' => ['type' => 'string', 'description' => '中文标题'],
-                                    'form_type' => ['type' => 'string', 'enum' => self::FORM_TYPES, 'description' => '表单控件类型'],
-                                    'required' => ['type' => 'boolean'],
-                                    'list' => ['type' => 'boolean', 'description' => '是否在列表展示'],
-                                    'search' => ['type' => 'boolean', 'description' => '是否作为搜索条件'],
-                                    'options' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'select/radio/checkbox 的选项，支持「值=标签」'],
-                                ],
-                                'required' => ['name', 'label', 'form_type'],
-                            ],
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'module' => ['type' => 'string', 'description' => '小写字母开头的模块标识，如 mall_goods'],
+                'title' => ['type' => 'string', 'description' => '菜单/页面中文名称，如 商品管理'],
+                'description' => ['type' => 'string', 'description' => '模块用途说明'],
+                'fields' => [
+                    'type' => 'array',
+                    'description' => '业务字段列表（不含 id/时间字段）',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'name' => ['type' => 'string', 'description' => '数据库列名，小写字母/数字/下划线'],
+                            'label' => ['type' => 'string', 'description' => '中文标题'],
+                            'form_type' => ['type' => 'string', 'enum' => self::FORM_TYPES, 'description' => '表单控件类型'],
+                            'required' => ['type' => 'boolean'],
+                            'list' => ['type' => 'boolean', 'description' => '是否在列表展示'],
+                            'search' => ['type' => 'boolean', 'description' => '是否作为搜索条件'],
+                            'options' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'select/radio/checkbox 的选项，支持「值=标签」'],
                         ],
+                        'required' => ['name', 'label', 'form_type'],
                     ],
-                    'required' => ['module', 'title', 'fields'],
                 ],
             ],
-        ]];
+            'required' => ['module', 'title', 'fields'],
+        ];
 
-        $baseUrl = rtrim($this->config->string('ai_base_url'), '/');
+        $messages = [
+            ['role' => 'system', 'content' => '你是后台管理系统的代码规划助手。根据用户描述规划一个 CRUD 模块，按 JSON Schema 返回字段元数据。字段命名用英文下划线风格，标题用中文，控件类型要贴合字段语义（价格/数量用 number，状态用 select，备注用 textarea，布尔开关用 switch，日期用 date）。不要编造与需求无关的字段。'],
+            ['role' => 'user', 'content' => $requirement],
+        ];
+
         try {
-            $resp = $this->http->post($baseUrl . '/chat/completions', [
-                'headers' => [
-                    'Authorization' => 'Bearer ' . $this->config->string('ai_api_key'),
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => [
-                    'model' => $this->config->string('ai_model', 'gpt-4o-mini'),
-                    'messages' => [
-                        ['role' => 'system', 'content' => '你是后台管理系统的代码规划助手。根据用户描述规划一个 CRUD 模块，通过 propose_module 工具返回字段元数据。字段命名用英文下划线风格，标题用中文，控件类型要贴合字段语义（价格/数量用 number，状态用 select，备注用 textarea，布尔开关用 switch，日期用 date）。不要编造与需求无关的字段。'],
-                        ['role' => 'user', 'content' => $requirement],
-                    ],
-                    'tools' => $tools,
-                    'tool_choice' => ['type' => 'function', 'function' => ['name' => 'propose_module']],
-                    'temperature' => 0.2,
-                ],
-            ]);
-            $decoded = json_decode((string) $resp->getBody(), true);
-            if (! is_array($decoded) || isset($decoded['error'])) {
-                throw new BusinessException(ApiCode::FAILED, '模型服务返回错误：' . (string) ($decoded['error']['message'] ?? '未知错误'));
-            }
-            $call = $decoded['choices'][0]['message']['tool_calls'][0] ?? null;
-            $arguments = is_array($call) ? json_decode((string) ($call['function']['arguments'] ?? '{}'), true) : [];
-            if (! is_array($arguments)) {
-                throw new BusinessException(ApiCode::FAILED, '模型未能生成有效的模块定义，请换一种描述重试');
-            }
+            $arguments = $this->gateway->chatJson($messages, $schema);
 
             return $this->normalize($arguments);
         } catch (BusinessException $e) {

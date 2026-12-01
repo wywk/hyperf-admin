@@ -97,6 +97,9 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_fallback_base_url', '', Config::TYPE_STRING, '备用 API Base URL', 'relay 网关降级用；留空则不启用降级', 130],
         ['ai', 'ai_fallback_api_key', '', Config::TYPE_STRING, '备用 API Key', 'relay 网关降级用（仅服务端，不下发前端）', 140],
         ['ai', 'ai_fallback_model', '', Config::TYPE_STRING, '备用模型名称', 'relay 网关降级用，如 deepseek-chat；可与主模型不同', 150],
+        // relay 熔断器：连续失败达到阈值后临时摘除故障 provider，冷却后半开探测恢复；0 表示关闭
+        ['ai', 'ai_circuit_threshold', '0', Config::TYPE_NUMBER, '熔断失败阈值', 'relay 网关：某 provider 连续失败达到该次数后临时摘除；0 表示不启用熔断', 160],
+        ['ai', 'ai_circuit_reset_ms', '30000', Config::TYPE_NUMBER, '熔断冷却毫秒', 'relay 网关：熔断后多久允许一次半开探测，默认 30000 毫秒', 170],
     ];
 
     public function run(): void

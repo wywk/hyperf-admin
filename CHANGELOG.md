@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded `relay-php/relay` to v0.5.0 (PHP 7.4+, API backward compatible). AI code generation now uses relay's JSON Schema structured output (`chatJson`) instead of hand-written function calling, gaining client-side validation, bad-JSON retry and provider fallback on the gateway chain. Added optional circuit breaker config (`ai_circuit_threshold` / `ai_circuit_reset_ms`) to trip and probe failing providers.
+
 ## [1.6.0] - 2026-12-01
 
 ### Added
