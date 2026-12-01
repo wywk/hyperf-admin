@@ -4,15 +4,46 @@ import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from '@/plugins/element'
 import { useAuthStore } from '@/stores/auth'
+import { useTheme } from '@/composables/theme'
 import EChart from '@/components/EChart.vue'
 import {
   fetchDashboardOverview,
   type DashboardOverview,
   type NameValue,
 } from '@/api/dashboard'
+import { fetchPermissionTree } from '@/api/rbac'
+import type { PermissionNode } from '@/types'
 
 const auth = useAuthStore()
 const router = useRouter()
+
+/** 权限节点（树接口实际带 children，类型未声明此处补齐） */
+type PermTreeNode = PermissionNode & { children?: PermTreeNode[] }
+const permissionTree = ref<PermTreeNode[]>([])
+const permTreeLoading = ref(false)
+const permExpandAll = ref(true)
+
+/** 按当前用户权限码过滤权限树，只保留拥有的节点及其父级容器 */
+async function loadPermissionTree(): Promise<void> {
+  permTreeLoading.value = true
+  try {
+    const result = await fetchPermissionTree()
+    const owned = new Set(auth.permissions)
+    const filter = (nodes: PermTreeNode[]): PermTreeNode[] =>
+      nodes.reduce<PermTreeNode[]>((acc, node) => {
+        const children = filter(node.children ?? [])
+        if (owned.has(node.code) || children.length > 0) {
+          acc.push({ ...node, children })
+        }
+        return acc
+      }, [])
+    permissionTree.value = filter(result.items ?? [])
+  } catch {
+    permissionTree.value = []
+  } finally {
+    permTreeLoading.value = false
+  }
+}
 
 const overview = ref<DashboardOverview | null>(null)
 const loading = ref(false)
@@ -32,6 +63,7 @@ async function load(): Promise<void> {
 
 onMounted(() => {
   void load()
+  void loadPermissionTree()
   // 每 60 秒自动刷新一次大屏数据
   timer = window.setInterval(() => void load(), 60000)
 })
@@ -57,18 +89,20 @@ function goAudit(): void {
 }
 
 // ---------- 图表配置 ----------
-const AXIS_TEXT = 'rgba(148,163,184,0.9)'
-const GRID_LINE = 'rgba(148,163,184,0.15)'
+const { isDark } = useTheme()
+// 图表颜色跟随主题：浅色主题用深色文字，避免图例 / 坐标轴在白底上发白看不清
+const axisText = (): string => isDark.value ? 'rgba(148,163,184,0.9)' : 'rgba(71,85,105,0.92)'
+const gridLine = (): string => isDark.value ? 'rgba(148,163,184,0.15)' : 'rgba(100,116,139,0.18)'
 
 const businessOption = computed(() => {
   const rows = overview.value?.business_trend ?? []
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['写操作', '登录', '新增用户'], textStyle: { color: AXIS_TEXT }, bottom: 0 },
+    legend: { data: ['写操作', '登录', '新增用户'], textStyle: { color: axisText() }, bottom: 0 },
     grid: { left: 12, right: 12, top: 20, bottom: 36, containLabel: true },
-    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: AXIS_TEXT }, axisLine: { lineStyle: { color: GRID_LINE } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: AXIS_TEXT }, splitLine: { lineStyle: { color: GRID_LINE } } },
+    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: axisText() }, axisLine: { lineStyle: { color: gridLine() } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText() }, splitLine: { lineStyle: { color: gridLine() } } },
     series: [
       { name: '写操作', type: 'line', smooth: true, showSymbol: false, areaStyle: { opacity: 0.15 }, data: rows.map((r) => r.operations) },
       { name: '登录', type: 'line', smooth: true, showSymbol: false, areaStyle: { opacity: 0.15 }, data: rows.map((r) => r.logins) },
@@ -82,10 +116,10 @@ const loginDailyOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['成功', '失败'], textStyle: { color: AXIS_TEXT }, bottom: 0 },
+    legend: { data: ['成功', '失败'], textStyle: { color: axisText() }, bottom: 0 },
     grid: { left: 12, right: 12, top: 20, bottom: 36, containLabel: true },
-    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: AXIS_TEXT }, axisLine: { lineStyle: { color: GRID_LINE } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: AXIS_TEXT }, splitLine: { lineStyle: { color: GRID_LINE } } },
+    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: axisText() }, axisLine: { lineStyle: { color: gridLine() } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText() }, splitLine: { lineStyle: { color: gridLine() } } },
     series: [
       { name: '成功', type: 'bar', stack: 'login', data: rows.map((r) => r.success), itemStyle: { color: '#22c55e' } },
       { name: '失败', type: 'bar', stack: 'login', data: rows.map((r) => r.failed), itemStyle: { color: '#ef4444' } },
@@ -99,8 +133,8 @@ const loginHourOption = computed(() => {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
     grid: { left: 12, right: 12, top: 20, bottom: 20, containLabel: true },
-    xAxis: { type: 'category', data: hours.map((_, i) => `${i}`), axisLabel: { color: AXIS_TEXT, interval: 2 }, axisLine: { lineStyle: { color: GRID_LINE } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: AXIS_TEXT }, splitLine: { lineStyle: { color: GRID_LINE } } },
+    xAxis: { type: 'category', data: hours.map((_, i) => `${i}`), axisLabel: { color: axisText(), interval: 2 }, axisLine: { lineStyle: { color: gridLine() } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText() }, splitLine: { lineStyle: { color: gridLine() } } },
     series: [
       {
         type: 'bar',
@@ -119,13 +153,13 @@ const loginHourOption = computed(() => {
 const pieOption = (data: NameValue[], colors: string[]) => ({
   backgroundColor: 'transparent',
   tooltip: { trigger: 'item' },
-  legend: { orient: 'vertical', right: 0, top: 'middle', textStyle: { color: AXIS_TEXT } },
+  legend: { type: 'scroll', orient: 'horizontal', bottom: 0, left: 'center', itemGap: 10, textStyle: { color: axisText(), fontSize: 11 } },
   color: colors,
   series: [
     {
       type: 'pie',
-      radius: ['45%', '70%'],
-      center: ['35%', '50%'],
+      radius: ['42%', '64%'],
+      center: ['50%', '42%'],
       avoidLabelOverlap: true,
       itemStyle: { borderColor: 'transparent', borderWidth: 2 },
       label: { show: false },
@@ -147,10 +181,10 @@ const workflowTrendOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['发起', '办结'], textStyle: { color: AXIS_TEXT }, bottom: 0 },
+    legend: { data: ['发起', '办结'], textStyle: { color: axisText() }, bottom: 0 },
     grid: { left: 12, right: 12, top: 20, bottom: 36, containLabel: true },
-    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: AXIS_TEXT }, axisLine: { lineStyle: { color: GRID_LINE } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: AXIS_TEXT }, splitLine: { lineStyle: { color: GRID_LINE } } },
+    xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: axisText() }, axisLine: { lineStyle: { color: gridLine() } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText() }, splitLine: { lineStyle: { color: gridLine() } } },
     series: [
       { name: '发起', type: 'bar', data: rows.map((r) => r.started), itemStyle: { color: '#6366f1' } },
       { name: '办结', type: 'line', smooth: true, data: rows.map((r) => r.handled), itemStyle: { color: '#22d3ee' } },
@@ -164,8 +198,8 @@ const approverOption = computed(() => {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 12, right: 20, top: 12, bottom: 12, containLabel: true },
-    xAxis: { type: 'value', minInterval: 1, axisLabel: { color: AXIS_TEXT }, splitLine: { lineStyle: { color: GRID_LINE } } },
-    yAxis: { type: 'category', data: rows.map((r) => r.name).reverse(), axisLabel: { color: AXIS_TEXT }, axisLine: { lineStyle: { color: GRID_LINE } } },
+    xAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText() }, splitLine: { lineStyle: { color: gridLine() } } },
+    yAxis: { type: 'category', data: rows.map((r) => r.name).reverse(), axisLabel: { color: axisText() }, axisLine: { lineStyle: { color: gridLine() } } },
     series: [
       { type: 'bar', data: rows.map((r) => r.value).reverse(), itemStyle: { color: '#22d3ee' }, barWidth: '55%' },
     ],
@@ -317,9 +351,9 @@ const roleLabel = computed(() => (auth.user?.role === 'admin' ? '管理员' : '�
         </el-col>
       </el-row>
 
-      <!-- 账号与权限 -->
+      <!-- 当前账号 + 我的权限（树状） -->
       <el-row :gutter="16" class="row">
-        <el-col :xs="24" :md="8">
+        <el-col :xs="24" :md="7">
           <div class="panel info-panel">
             <div class="panel-title">当前账号</div>
             <div class="info-line"><span>姓名</span><strong>{{ auth.displayName }}</strong></div>
@@ -330,15 +364,35 @@ const roleLabel = computed(() => (auth.user?.role === 'admin' ? '管理员' : '�
             </div>
           </div>
         </el-col>
-        <el-col :xs="24" :md="16">
-          <div class="panel info-panel">
-            <div class="panel-title">我的权限</div>
-            <div class="tags">
-              <el-tag v-for="code in auth.permissions" :key="code" class="mono" type="success" effect="plain">
-                {{ code }}
-              </el-tag>
+        <el-col :xs="24" :md="17">
+          <div class="panel info-panel perm-panel">
+            <div class="panel-title">
+              我的权限
+              <el-button text size="small" class="perm-toggle" @click="permExpandAll = !permExpandAll">
+                {{ permExpandAll ? '收起' : '展开' }}
+              </el-button>
             </div>
-            <el-empty v-if="!auth.permissions.length" description="该账号没有任何权限码" :image-size="60" />
+            <div v-loading="permTreeLoading" class="perm-tree-wrap">
+              <el-tree
+                v-if="permissionTree.length"
+                :key="permExpandAll ? 'expanded' : 'collapsed'"
+                :data="permissionTree"
+                node-key="id"
+                :default-expand-all="permExpandAll"
+                :expand-on-click-node="false"
+                :props="{ children: 'children', label: 'name' }"
+                class="perm-tree"
+              >
+                <template #default="{ data }">
+                  <span class="perm-node">
+                    <el-tag :type="data.type === 'menu' ? '' : 'info'" size="small" effect="plain">{{ data.type === 'menu' ? '菜单' : '按钮' }}</el-tag>
+                    <span class="perm-name">{{ data.name }}</span>
+                    <code class="perm-code">{{ data.code }}</code>
+                  </span>
+                </template>
+              </el-tree>
+              <el-empty v-else description="该账号没有任何权限码" :image-size="60" />
+            </div>
           </div>
         </el-col>
       </el-row>
@@ -493,6 +547,12 @@ const roleLabel = computed(() => (auth.user?.role === 'admin' ? '管理员' : '�
 }
 .info-line span { color: var(--app-muted); }
 .demo-row { margin-top: 12px; }
-.tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .mono { font-variant-numeric: tabular-nums; }
+
+.perm-panel { min-height: 120px; }
+.perm-toggle { margin-left: 8px; }
+.perm-tree-wrap { margin-top: 12px; max-height: 260px; overflow-y: auto; }
+.perm-node { display: inline-flex; align-items: center; gap: 10px; }
+.perm-name { font-size: 13px; }
+.perm-code { font-size: 11px; color: var(--app-muted); font-variant-numeric: tabular-nums; }
 </style>

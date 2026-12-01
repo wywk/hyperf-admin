@@ -200,6 +200,7 @@ onMounted(() => {
         :data="tree"
         row-key="id"
         :tree-props="{ children: 'children' }"
+        :indent="28"
         default-expand-all
         style="width: 100%"
       >
@@ -355,5 +356,16 @@ onMounted(() => {
 
 .w-full {
   width: 100%;
+}
+
+/* 树形层级引导：子节点名称前加 └─ 符号，父子关系一眼可辨 */
+:deep(.el-table__row--level-1 .name)::before,
+:deep(.el-table__row--level-2 .name)::before,
+:deep(.el-table__row--level-3 .name)::before,
+:deep(.el-table__row--level-4 .name)::before {
+  content: '└─';
+  margin-right: 6px;
+  color: var(--app-brand);
+  font-weight: 400;
 }
 </style>

@@ -408,8 +408,30 @@ async function onCommand(command: string): Promise<void> {
 
 .menu {
   flex: 1;
+  /* flex 子项默认 min-height: auto 不会收缩，菜单项过多时会被裁掉且无法滚动 */
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   border-right: none;
   padding-top: 6px;
+}
+
+/* 侧栏滚动条：轨道浅灰底 + 中灰滑块，常驻可见、悬停加深 */
+.menu::-webkit-scrollbar {
+  width: 8px;
+}
+
+.menu::-webkit-scrollbar-track {
+  background: var(--app-bg);
+}
+
+.menu::-webkit-scrollbar-thumb {
+  background: #aab2bf;
+  border-radius: 4px;
+}
+
+.menu::-webkit-scrollbar-thumb:hover {
+  background: var(--app-muted);
 }
 
 .aside-foot {

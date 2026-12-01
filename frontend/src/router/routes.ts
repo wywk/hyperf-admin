@@ -137,6 +137,12 @@ export const layoutRoutes: RouteRecordRaw[] = [
     meta: { title: '代码生成', permission: 'gen' },
   },
   {
+    path: 'tool/ai',
+    name: 'ai',
+    component: () => import('@/views/tool/ai/index.vue'),
+    meta: { title: 'AI 助手', permission: 'ai' },
+  },
+  {
     // 工具开发是纯目录，落到第一个子页面
     path: 'tool',
     redirect: '/tool/forms',
