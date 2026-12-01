@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-01
+
 ### Added
 
 - Upgraded `relay-php/relay` to v1.0.0 (stable API, PHP 7.4+). Added an optional Anthropic (Claude Messages protocol) provider as a third fallback channel (`ai_anthropic_base_url` / `ai_anthropic_api_key` / `ai_anthropic_model`), enabling cross-protocol fallback alongside OpenAI-compatible providers. Registered `onRetry` / `onFallback` hooks to surface retry and fallback events into structured logs for observability.
