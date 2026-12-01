@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
 ### Added
 
 - Persistent AI chat history: each user now has multiple saved conversations (`ai_chat_sessions` + `ai_chat_messages` tables), with new / switch / rename / delete and full message history. Conversations are strictly isolated per user; messages (role, content, tool usage, RAG sources) are saved after a successful reply. The chat panel shows a conversation picker above the message list.
