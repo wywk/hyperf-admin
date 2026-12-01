@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-01
+
+### Fixed
+
+- AI assistant page 404: extracted reusable `AiPanel` component and added a dedicated `/tool/ai` page so the sidebar menu no longer leads to a missing route
+- Dashboard chart styling: axis/grid colors now follow the active light/dark theme, and the user-role pie chart is centered with a scrollable bottom legend so labels no longer overlap the slices
+- Dashboard "my permissions" section replaced the flat 110-item tag wall with a permission-tree view filtered to the current account
+- Sidebar menu scrolling: the menu area now scrolls when items overflow the viewport, with a more visible scrollbar
+- Permission and department tree tables: increased indentation and added a `└─` guide prefix to child rows for clearer hierarchy
+
 ## [1.4.0] - 2026-11-30
 
 ### Added
