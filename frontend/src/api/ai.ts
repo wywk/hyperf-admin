@@ -15,6 +15,22 @@ export interface ChatMessage {
   content: string
 }
 
+export interface ChatSession {
+  id: number
+  title: string
+  last_active_at: string
+  created_at: string
+}
+
+export interface StoredMessage {
+  id: number
+  role: string
+  content: string
+  tools_used: string[]
+  sources: ChatSource[]
+  created_at: string
+}
+
 export interface ChatSource {
   source: string
   heading: string
@@ -76,8 +92,28 @@ export function aiBootstrap(): Promise<AiBootstrap> {
   return http.get<AiBootstrap>('/ai/bootstrap', { silent: true })
 }
 
-export function aiChat(message: string, history: ChatMessage[]): Promise<ChatResult> {
-  return http.post<ChatResult>('/ai/chat', { message, history }, { silent: true })
+export function aiChat(message: string, history: ChatMessage[], sessionId?: number): Promise<ChatResult> {
+  return http.post<ChatResult>('/ai/chat', { message, history, session_id: sessionId || undefined }, { silent: true })
+}
+
+export function aiSessionList(): Promise<ChatSession[]> {
+  return http.get<ChatSession[]>('/ai/sessions', { silent: true })
+}
+
+export function aiSessionCreate(title = '新对话'): Promise<ChatSession> {
+  return http.post<ChatSession>('/ai/sessions', { title }, { silent: true })
+}
+
+export function aiSessionMessages(id: number): Promise<StoredMessage[]> {
+  return http.get<StoredMessage[]>(`/ai/sessions/${id}`, { silent: true })
+}
+
+export function aiSessionRename(id: number, title: string): Promise<ChatSession> {
+  return http.post<ChatSession>(`/ai/sessions/${id}/rename`, { title }, { silent: true })
+}
+
+export function aiSessionDelete(id: number): Promise<{ deleted: boolean }> {
+  return http.post<{ deleted: boolean }>(`/ai/sessions/${id}/delete`, {}, { silent: true })
 }
 
 export function aiRagStats(): Promise<RagStats> {

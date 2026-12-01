@@ -16,14 +16,18 @@ use App\Common\ApiCode;
 use App\Common\ApiResponse;
 use App\Controller\AbstractController;
 use App\Controller\Concerns\AuthorizesRequests;
+use App\Exception\BusinessException;
+use App\Model\User;
 use App\Service\AiCodegenService;
 use App\Service\AiRagService;
 use App\Service\AiService;
+use App\Service\ChatSessionService;
 use App\Swagger\Attributes\SwBody;
 use App\Swagger\Attributes\SwGet;
 use App\Swagger\Attributes\SwPost;
 use App\Swagger\Attributes\SwProp;
 use App\Swagger\Attributes\SwResp;
+use Hyperf\Context\Context;
 use Hyperf\Di\Annotation\Inject;
 use Hyperf\Validation\Contract\ValidatorFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -38,7 +42,8 @@ class AiController extends AbstractController
     public function __construct(
         protected AiService $service,
         protected AiRagService $rag,
-        protected AiCodegenService $codegen
+        protected AiCodegenService $codegen,
+        protected ChatSessionService $sessions
     ) {
     }
 
@@ -68,7 +73,8 @@ class AiController extends AbstractController
         errors: [422, 500],
         body: new SwBody(props: [
             new SwProp('message', desc: '本轮用户消息'),
-            new SwProp('history', desc: '历史消息 [{role, content}]'),
+            new SwProp('history', desc: '历史消息 [{role, content}]（无 session_id 时使用）'),
+            new SwProp('session_id', desc: '会话 id；传入后从服务端读取历史并把本轮消息落库'),
         ], requiredProps: ['message']),
         responses: [new SwResp(desc: '{content, tools_used, model}')]
     )]
@@ -79,18 +85,42 @@ class AiController extends AbstractController
             'history' => 'nullable|array|max:20',
             'history.*.role' => 'required_with:history|string|in:user,assistant',
             'history.*.content' => 'required_with:history|string|max:4000',
+            'session_id' => 'nullable|integer|min:1',
         ], [
             'message.required' => '请输入问题',
             'message.max' => '问题内容过长（最多 4000 字符）',
         ])->validate();
 
+        $userId = $this->currentUserId();
+        $sessionId = isset($data['session_id']) ? (int) $data['session_id'] : 0;
+        $message = (string) $data['message'];
+
+        // 带 session_id：历史以服务端为准（防伪造）；先拿到回复再落库，避免模型失败时留下半条对话
+        if ($sessionId > 0) {
+            $messages = $this->sessions->historyFor($userId, $sessionId);
+            $messages[] = ['role' => 'user', 'content' => $message];
+            $result = $this->service->chat($messages);
+            $this->sessions->append($userId, $sessionId, 'user', $message);
+            $this->sessions->append(
+                $userId,
+                $sessionId,
+                'assistant',
+                (string) ($result['content'] ?? ''),
+                (array) ($result['tools_used'] ?? []),
+                (array) ($result['sources'] ?? [])
+            );
+
+            return ApiResponse::success($result);
+        }
+
+        // 无 session_id：保持旧行为，历史来自请求体，不落库（向后兼容）
         $messages = [];
         foreach ((array) ($data['history'] ?? []) as $item) {
             if (is_array($item) && isset($item['role'], $item['content'])) {
                 $messages[] = ['role' => (string) $item['role'], 'content' => (string) $item['content']];
             }
         }
-        $messages[] = ['role' => 'user', 'content' => (string) $data['message']];
+        $messages[] = ['role' => 'user', 'content' => $message];
 
         return ApiResponse::success($this->service->chat($messages));
     }
@@ -200,5 +230,112 @@ class AiController extends AbstractController
         ])->validate();
 
         return ApiResponse::success($this->codegen->apply((array) $data['spec']));
+    }
+
+    /* ---------------- 会话记录 ---------------- */
+
+    /**
+     * GET /api/ai/sessions：当前用户的会话列表.
+     */
+    #[SwGet(
+        path: '/api/ai/sessions',
+        operationId: 'aiSessionList',
+        summary: 'AI 会话列表',
+        tag: 'AI 助手',
+        responses: [new SwResp(desc: '[{id, title, last_active_at, created_at}]')]
+    )]
+    public function sessionList(): ResponseInterface
+    {
+        return ApiResponse::success($this->sessions->list($this->currentUserId()));
+    }
+
+    /**
+     * POST /api/ai/sessions：新建会话.
+     */
+    #[SwPost(
+        path: '/api/ai/sessions',
+        operationId: 'aiSessionCreate',
+        summary: '新建 AI 会话',
+        tag: 'AI 助手',
+        body: new SwBody(props: [new SwProp('title', desc: '会话标题，可留空')]),
+        responses: [new SwResp(desc: '{id, title, ...}')]
+    )]
+    public function sessionCreate(): ResponseInterface
+    {
+        $data = $this->validatorFactory->make($this->request->all(), [
+            'title' => 'nullable|string|max:120',
+        ])->validate();
+
+        return ApiResponse::success($this->sessions->create(
+            $this->currentUserId(),
+            (string) ($data['title'] ?? '新对话')
+        ));
+    }
+
+    /**
+     * GET /api/ai/sessions/{id}：会话消息.
+     */
+    #[SwGet(
+        path: '/api/ai/sessions/{id}',
+        operationId: 'aiSessionMessages',
+        summary: 'AI 会话消息',
+        tag: 'AI 助手',
+        responses: [new SwResp(desc: '[{id, role, content, tools_used, sources, created_at}]')]
+    )]
+    public function sessionMessages(int $id): ResponseInterface
+    {
+        return ApiResponse::success($this->sessions->messages($this->currentUserId(), $id));
+    }
+
+    /**
+     * PUT /api/ai/sessions/{id}：重命名会话.
+     */
+    #[SwPost(
+        path: '/api/ai/sessions/{id}/rename',
+        operationId: 'aiSessionRename',
+        summary: '重命名 AI 会话',
+        tag: 'AI 助手',
+        body: new SwBody(props: [new SwProp('title', desc: '新标题')], requiredProps: ['title']),
+        responses: [new SwResp(desc: '{id, title, ...}')]
+    )]
+    public function sessionRename(int $id): ResponseInterface
+    {
+        $data = $this->validatorFactory->make($this->request->all(), [
+            'title' => 'required|string|max:120',
+        ])->validate();
+
+        return ApiResponse::success($this->sessions->rename(
+            $this->currentUserId(),
+            $id,
+            (string) $data['title']
+        ));
+    }
+
+    /**
+     * DELETE /api/ai/sessions/{id}：删除会话.
+     */
+    #[SwPost(
+        path: '/api/ai/sessions/{id}/delete',
+        operationId: 'aiSessionDelete',
+        summary: '删除 AI 会话',
+        tag: 'AI 助手',
+        responses: [new SwResp(desc: '{deleted: bool}')]
+    )]
+    public function sessionDelete(int $id): ResponseInterface
+    {
+        $ok = $this->sessions->delete($this->currentUserId(), $id);
+
+        return ApiResponse::success(['deleted' => $ok]);
+    }
+
+    /** 当前登录用户 id；AI 路由均在需登录组内，理论上不会为空。 */
+    private function currentUserId(): int
+    {
+        $user = Context::get('user');
+        if (! $user instanceof User) {
+            throw new BusinessException(ApiCode::UNAUTHORIZED, '未登录，请先登录');
+        }
+
+        return (int) $user->id;
     }
 }

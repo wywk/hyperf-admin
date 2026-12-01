@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { ChatDotRound, Close, MagicStick, Monitor, Promotion, Document, Plus } from '@element-plus/icons-vue'
+import { ChatDotRound, Close, MagicStick, Monitor, Promotion, Document, Plus, Delete, EditPen } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from '@/plugins/element'
 import {
   aiBootstrap, aiChat, aiCodegenApply, aiCodegenParse, aiCodegenPreview,
-  aiRagReindex, aiRagStats,
-  type ChatMessage, type ChatSource, type CodegenField, type CodegenSpec,
-  type CodegenPreview, type RagStats,
+  aiRagReindex, aiRagStats, aiSessionCreate, aiSessionDelete, aiSessionList,
+  aiSessionMessages, aiSessionRename,
+  type ChatMessage, type ChatSource, type ChatSession, type StoredMessage,
+  type CodegenField, type CodegenSpec, type CodegenPreview, type RagStats,
 } from '@/api/ai'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -26,6 +27,106 @@ const sending = ref(false)
 const messages = ref<Array<ChatMessage & { tools?: string[]; sources?: ChatSource[] }>>([])
 const scrollRef = ref<HTMLElement>()
 
+/* ---------------- 会话记录 ---------------- */
+const sessions = ref<ChatSession[]>([])
+const activeSessionId = ref<number | null>(null)
+const sessionLoading = ref(false)
+
+/** 把后端存储消息转为气泡消息结构。 */
+function toBubble(m: StoredMessage): ChatMessage & { tools?: string[]; sources?: ChatSource[] } {
+  return {
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: m.content,
+    tools: m.tools_used || [],
+    sources: m.sources || [],
+  }
+}
+
+async function loadSessions(): Promise<void> {
+  try {
+    sessions.value = await aiSessionList()
+  } catch {
+    sessions.value = []
+  }
+}
+
+/** 打开某会话，加载其历史消息。 */
+async function openSession(id: number): Promise<void> {
+  sessionLoading.value = true
+  activeSessionId.value = id
+  try {
+    const stored = await aiSessionMessages(id)
+    messages.value = stored.map(toBubble)
+    await scrollToBottom()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载会话失败')
+  } finally {
+    sessionLoading.value = false
+  }
+}
+
+/** 新建会话：懒创建，创建后清空为欢迎语。 */
+async function newSession(): Promise<void> {
+  sessionLoading.value = true
+  try {
+    const created = await aiSessionCreate('新对话')
+    sessions.value.unshift(created)
+    activeSessionId.value = created.id
+    messages.value = greeting.value ? [{ role: 'assistant', content: greeting.value }] : []
+    await scrollToBottom()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '新建会话失败')
+  } finally {
+    sessionLoading.value = false
+  }
+}
+
+/** 重命名当前会话。 */
+async function renameSession(): Promise<void> {
+  const current = sessions.value.find((s) => s.id === activeSessionId.value)
+  if (! current) return
+  try {
+    const { value } = await ElMessageBox.prompt('输入新的会话标题', '重命名会话', {
+      inputValue: current.title,
+      inputValidator: (v) => (v && v.trim() ? true : '标题不能为空'),
+      confirmButtonText: '保存',
+      cancelButtonText: '取消',
+    })
+    const updated = await aiSessionRename(current.id, String(value).trim())
+    const idx = sessions.value.findIndex((s) => s.id === updated.id)
+    if (idx >= 0) sessions.value[idx] = updated
+  } catch {
+    // 用户取消，忽略
+  }
+}
+
+/** 删除当前会话。 */
+async function removeSession(): Promise<void> {
+  const current = sessions.value.find((s) => s.id === activeSessionId.value)
+  if (! current) return
+  try {
+    await ElMessageBox.confirm(`确定删除会话「${current.title}」？其中消息将一并删除。`, '删除会话', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  try {
+    await aiSessionDelete(current.id)
+    sessions.value = sessions.value.filter((s) => s.id !== current.id)
+    if (sessions.value.length > 0) {
+      await openSession(sessions.value[0].id)
+    } else {
+      activeSessionId.value = null
+      messages.value = greeting.value ? [{ role: 'assistant', content: greeting.value }] : []
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除会话失败')
+  }
+}
+
 onMounted(async () => {
   try {
     const boot = await aiBootstrap()
@@ -36,8 +137,13 @@ onMounted(async () => {
     ragEnabled.value = boot.rag_enabled
     gatewayEnabled.value = boot.gateway_enabled ?? false
     gatewayFallback.value = boot.gateway_fallback ?? false
-    if (boot.enabled && boot.greeting) {
-      messages.value = [{ role: 'assistant', content: boot.greeting }]
+    if (boot.enabled) {
+      await loadSessions()
+      if (sessions.value.length > 0) {
+        await openSession(sessions.value[0].id)
+      } else if (boot.greeting) {
+        messages.value = [{ role: 'assistant', content: boot.greeting }]
+      }
     }
   } catch {
     enabled.value = false
@@ -90,10 +196,22 @@ async function send(): Promise<void> {
   messages.value.push(reply)
   sending.value = true
   try {
-    const result = await aiChat(text, history)
+    // 懒创建会话：首次发送时建一个，之后沿用当前会话
+    if (activeSessionId.value === null) {
+      const created = await aiSessionCreate(text.slice(0, 20))
+      sessions.value.unshift(created)
+      activeSessionId.value = created.id
+    }
+    const result = await aiChat(text, history, activeSessionId.value)
     reply.tools = result.tools_used
     reply.sources = result.sources
     await typeOut(result.content, reply)
+    // 刷新会话列表（标题/活跃时间排序），但不覆盖正在显示的消息
+    try {
+      sessions.value = await aiSessionList()
+    } catch {
+      // 列表刷新失败不影响对话
+    }
   } catch (error) {
     reply.content = error instanceof Error ? error.message : '请求失败，请稍后重试'
   } finally {
@@ -257,6 +375,27 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <span>请到「系统配置 → AI 分组」填写 API Key / Base URL / 模型后即可使用。</span>
       </div>
       <template v-else>
+        <div class="session-bar">
+          <el-select
+            :model-value="activeSessionId ?? undefined"
+            placeholder="选择会话"
+            size="small"
+            class="session-select"
+            :loading="sessionLoading"
+            @change="(id: number) => openSession(id)"
+          >
+            <el-option v-for="s in sessions" :key="s.id" :label="s.title" :value="s.id" />
+          </el-select>
+          <el-tooltip content="新建会话" placement="top">
+            <el-button size="small" :icon="Plus" :disabled="sessionLoading" @click="newSession" />
+          </el-tooltip>
+          <el-tooltip content="重命名" placement="top">
+            <el-button size="small" :icon="EditPen" :disabled="!activeSessionId || sessionLoading" @click="renameSession" />
+          </el-tooltip>
+          <el-tooltip content="删除会话" placement="top">
+            <el-button size="small" :icon="Delete" :disabled="!activeSessionId || sessionLoading" @click="removeSession" />
+          </el-tooltip>
+        </div>
         <div ref="scrollRef" class="ai-messages">
           <div v-for="(msg, index) in messages" :key="index" class="ai-msg" :class="msg.role">
             <div class="bubble">
@@ -385,6 +524,9 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 .ai-disabled .el-icon { font-size: 40px; color: #6366f1; }
 .ai-disabled p { font-size: 15px; font-weight: 600; color: var(--app-text); margin: 0; }
 .ai-disabled span { font-size: 12px; line-height: 1.6; }
+.session-bar { display: flex; align-items: center; gap: 6px; padding: 10px 18px 0; }
+.session-select { flex: 1; min-width: 0; }
+.session-bar .el-button { padding: 6px; margin: 0; }
 .ai-messages { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .ai-msg { display: flex; }
 .ai-msg.user { justify-content: flex-end; }

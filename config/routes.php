@@ -99,6 +99,11 @@ Router::addGroup('/api', function () {
     // AI 助手（需登录）
     Router::get('/ai/bootstrap', [AiController::class, 'bootstrap']);
     Router::post('/ai/chat', [AiController::class, 'chat']);
+    Router::get('/ai/sessions', [AiController::class, 'sessionList']);
+    Router::post('/ai/sessions', [AiController::class, 'sessionCreate']);
+    Router::get('/ai/sessions/{id:[0-9]+}', [AiController::class, 'sessionMessages']);
+    Router::post('/ai/sessions/{id:[0-9]+}/rename', [AiController::class, 'sessionRename']);
+    Router::post('/ai/sessions/{id:[0-9]+}/delete', [AiController::class, 'sessionDelete']);
     Router::get('/ai/rag/stats', [AiController::class, 'ragStats']);
     Router::post('/ai/rag/reindex', [AiController::class, 'ragReindex']);
     Router::post('/ai/codegen/parse', [AiController::class, 'codegenParse']);
