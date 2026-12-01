@@ -100,6 +100,10 @@ class ConfigSeeder extends Seeder
         // relay 熔断器：连续失败达到阈值后临时摘除故障 provider，冷却后半开探测恢复；0 表示关闭
         ['ai', 'ai_circuit_threshold', '0', Config::TYPE_NUMBER, '熔断失败阈值', 'relay 网关：某 provider 连续失败达到该次数后临时摘除；0 表示不启用熔断', 160],
         ['ai', 'ai_circuit_reset_ms', '30000', Config::TYPE_NUMBER, '熔断冷却毫秒', 'relay 网关：熔断后多久允许一次半开探测，默认 30000 毫秒', 170],
+        // Anthropic（Claude）第三备用通道：三项填齐后追加到降级链末尾，走 Messages 协议跨协议降级
+        ['ai', 'ai_anthropic_base_url', '', Config::TYPE_STRING, 'Anthropic Base URL', 'Claude Messages 协议地址，如 https://api.anthropic.com/v1；留空则不启用该通道', 180],
+        ['ai', 'ai_anthropic_api_key', '', Config::TYPE_STRING, 'Anthropic API Key', 'Claude 通道密钥（仅服务端，不下发前端）', 190],
+        ['ai', 'ai_anthropic_model', '', Config::TYPE_STRING, 'Anthropic 模型名称', 'Claude 通道模型，如 claude-3-5-sonnet-20241022；与 OpenAI 模型 id 不同，会自动覆写', 200],
     ];
 
     public function run(): void

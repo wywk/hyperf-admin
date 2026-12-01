@@ -20,7 +20,9 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Relay\DTO\ChatRequest;
+use Relay\DTO\JsonSchema;
 use Relay\DTO\Message;
+use Relay\Providers\AnthropicProvider;
 use Relay\Providers\OpenAICompatibleProvider;
 use Relay\Relay;
 
@@ -157,5 +159,110 @@ class RelayGatewayTest extends TestCase
         self::assertTrue($data['ok']);
         self::assertSame(3, $data['n']);
         self::assertSame(0, $mock->count(), '两次响应都应被消费，证明坏 JSON 触发了重试');
+    }
+
+    public function testAnthropicProviderMapsMessagesProtocolAndOverridesModel(): void
+    {
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'id' => 'msg_123',
+                'model' => 'claude-3-5-sonnet-20241022',
+                'content' => [['type' => 'text', 'text' => '来自 Claude']],
+                'usage' => ['input_tokens' => 4, 'output_tokens' => 6],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+
+        $anthropic = new AnthropicProvider(
+            'anthropic',
+            'sk-ant-key',
+            'https://api.anthropic.com/v1',
+            new Client(['handler' => $stack]),
+        );
+        // 用装饰器覆写 model id（Claude 与 OpenAI 的 model id 不同）
+        $provider = new ModelOverrideProvider($anthropic, 'claude-3-5-sonnet-20241022');
+
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider($provider);
+        $response = $relay->chat(
+            ['anthropic'],
+            new ChatRequest('gpt-4o-mini', [
+                Message::system('你是助手'),
+                Message::user('hi'),
+            ]),
+        );
+
+        self::assertSame('来自 Claude', $response->content);
+        self::assertSame('anthropic', $response->provider);
+        self::assertSame(10, $response->usage?->totalTokens);
+
+        $sentRequest = $history[0]['request'];
+        // Anthropic 协议：x-api-key 认证 + /messages 端点
+        self::assertSame('sk-ant-key', $sentRequest->getHeaderLine('x-api-key'));
+        self::assertSame('2023-06-01', $sentRequest->getHeaderLine('anthropic-version'));
+        self::assertStringEndsWith('/messages', (string) $sentRequest->getUri());
+        // system 提示词提到顶层，model 被覆写为 Claude 的值
+        $sentBody = json_decode((string) $sentRequest->getBody(), true);
+        self::assertSame('claude-3-5-sonnet-20241022', $sentBody['model']);
+        self::assertSame('你是助手', $sentBody['system']);
+        self::assertSame('user', $sentBody['messages'][0]['role']);
+    }
+
+    public function testRetryAndFallbackHooksAreFired(): void
+    {
+        $events = [];
+        $primary = new MockHandler([
+            new Response(500, [], 'down'),
+        ]);
+        $backup = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'deepseek-chat',
+                'choices' => [['message' => ['content' => '降级成功']]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider(new OpenAICompatibleProvider('primary', 'k1', 'https://a.example.com', new Client(['handler' => HandlerStack::create($primary)])));
+        $relay->addProvider(new OpenAICompatibleProvider('fallback', 'k2', 'https://b.example.com', new Client(['handler' => HandlerStack::create($backup)])));
+
+        $relay->onFallback(function (string $from, ?string $to, $error) use (&$events): void {
+            $events[] = ['fallback', $from, $to];
+        });
+
+        $response = $relay->chat(['primary', 'fallback'], new ChatRequest('gpt-4o-mini', [Message::user('hi')]));
+
+        self::assertSame('降级成功', $response->content);
+        self::assertSame([['fallback', 'primary', 'fallback']], $events, 'primary 失败后应触发一次降级钩子，from=primary/to=fallback');
+    }
+
+    public function testModelOverrideProviderPreservesJsonSchema(): void
+    {
+        // v1.0 的 ChatRequest 新增 jsonSchema；装饰器必须透传，否则结构化输出降级会丢 schema
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'deepseek-chat',
+                'choices' => [['message' => ['content' => '{"ok":true}']]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+
+        $inner = new OpenAICompatibleProvider('fallback', 'k', 'https://b.example.com', new Client(['handler' => $stack]));
+        $provider = new ModelOverrideProvider($inner, 'deepseek-chat');
+
+        $schema = ['type' => 'object', 'properties' => ['ok' => ['type' => 'boolean']], 'required' => ['ok']];
+        $request = new ChatRequest('gpt-4o-mini', [Message::user('hi')], null, null, null, new JsonSchema('resp', $schema));
+
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider($provider);
+        $data = $relay->chatJson(['fallback'], $request, $schema);
+
+        self::assertTrue($data['ok']);
+        $sentBody = json_decode((string) $history[0]['request']->getBody(), true);
+        self::assertSame('json_schema', $sentBody['response_format']['type'] ?? null, '降级到备用模型时仍应携带 json_schema');
+        self::assertSame('deepseek-chat', $sentBody['model']);
     }
 }

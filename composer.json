@@ -36,7 +36,7 @@
         "hyperf/websocket-server": "~3.1.0",
         "openspout/openspout": "^4.25",
         "phpmailer/phpmailer": "^6.9",
-        "relay-php/relay": "^0.5",
+        "relay-php/relay": "^1.0",
         "symfony/polyfill-php83": "^1.43",
         "zircote/swagger-php": "^5.8"
     },

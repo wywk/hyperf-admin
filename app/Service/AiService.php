@@ -70,7 +70,7 @@ class AiService
             'codegen_enabled' => $enabled && $this->config->bool('ai_codegen_enabled', false),
             'rag_enabled' => $this->rag->isEnabled(),
             'gateway_enabled' => $gatewayEnabled,
-            'gateway_fallback' => $gatewayEnabled && $this->gateway->hasFallback(),
+            'gateway_fallback' => $gatewayEnabled && $this->gateway->hasBackup(),
             'greeting' => $enabled
                 ? '你好，我是管理助手。可以问我系统运行状况、用户/审批统计，或查询使用文档。'
                 : 'AI 助手未启用，请在「系统配置 → AI 助手」中填写 API Key 并开启。',

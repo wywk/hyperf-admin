@@ -55,6 +55,7 @@ final class ModelOverrideProvider implements Provider
             temperature: $request->temperature,
             maxTokens: $request->maxTokens,
             extra: $request->extra,
+            jsonSchema: $request->jsonSchema,
         );
     }
 }

@@ -18,8 +18,10 @@ use Hyperf\Contract\StdoutLoggerInterface;
 use Hyperf\Guzzle\ClientFactory;
 use Relay\DTO\ChatRequest;
 use Relay\DTO\Message;
+use Relay\Providers\AnthropicProvider;
 use Relay\Providers\OpenAICompatibleProvider;
 use Relay\Relay;
+use Throwable;
 
 /**
  * LLM 网关：基于 relay-php/relay，为「纯文本对话」与「结构化输出」提供统一入口。
@@ -33,7 +35,9 @@ use Relay\Relay;
  *   因为 relay 的 ChatResponse 只保留 content、会丢弃 tool_calls；
  *   /embeddings 由 AiRagService 独立处理，relay 不支持该接口。
  * - API Key 只在服务端从配置中心读取，绝不下发前端。
- * - 降级链：主模型优先，配置备用模型后自动降级；不同厂商 model id 由装饰器转换。
+ * - 降级链（relay v1.0 起支持跨协议混排）：primary(OpenAI 兼容) → fallback(OpenAI 兼容)
+ *   → anthropic(Claude Messages 协议)，各通道按需启用；不同厂商 model id 由装饰器转换。
+ * - 可观测性：注册 onRetry/onFallback 钩子，把重试与降级事件写入 StdoutLogger。
  */
 class RelayGatewayService
 {
@@ -68,6 +72,24 @@ class RelayGatewayService
     }
 
     /**
+     * Anthropic（Claude）通道是否已配置（第三备用，跨协议降级）。
+     */
+    public function hasAnthropic(): bool
+    {
+        return $this->config->string('ai_anthropic_api_key') !== ''
+            && $this->config->string('ai_anthropic_base_url') !== ''
+            && $this->config->string('ai_anthropic_model') !== '';
+    }
+
+    /**
+     * 降级链是否包含除主模型以外的通道（供前端展示「降级就绪」标记）。
+     */
+    public function hasBackup(): bool
+    {
+        return $this->hasFallback() || $this->hasAnthropic();
+    }
+
+    /**
      * @param array<int, array{role: string, content: string}> $messages
      * @return array{content: string, model: string, provider: string, usage: null|array{prompt_tokens: int, completion_tokens: int, total_tokens: int}}
      */
@@ -86,8 +108,7 @@ class RelayGatewayService
             maxTokens: $this->config->int('ai_max_tokens', 1024),
         );
 
-        $chain = $this->hasFallback() ? ['primary', 'fallback'] : ['primary'];
-        $response = $this->buildRelay()->chat($chain, $request);
+        $response = $this->buildRelay()->chat($this->chain(), $request);
 
         return [
             'content' => $response->content,
@@ -125,13 +146,28 @@ class RelayGatewayService
             maxTokens: $this->config->int('ai_max_tokens', 1024),
         );
 
-        $chain = $this->hasFallback() ? ['primary', 'fallback'] : ['primary'];
-
-        return $this->buildRelay()->chatJson($chain, $request, $schema);
+        return $this->buildRelay()->chatJson($this->chain(), $request, $schema);
     }
 
     /**
-     * 构造 relay 实例：注册主 provider，按需注册备用 provider，按需启用熔断器。
+     * 按优先级组装 provider 降级链：主模型 → OpenAI 备用 → Claude 备用。
+     *
+     * @return list<string>
+     */
+    protected function chain(): array
+    {
+        $chain = ['primary'];
+        if ($this->hasFallback()) {
+            $chain[] = 'fallback';
+        }
+        if ($this->hasAnthropic()) {
+            $chain[] = 'anthropic';
+        }
+        return $chain;
+    }
+
+    /**
+     * 构造 relay 实例：注册主/备用 provider（含跨协议 Claude），按需启用熔断器与事件钩子。
      */
     protected function buildRelay(): Relay
     {
@@ -142,6 +178,8 @@ class RelayGatewayService
             failureThreshold: $this->config->int('ai_circuit_threshold', 0),
             resetTimeoutMs: $this->config->int('ai_circuit_reset_ms', 30000),
         );
+
+        $this->registerHooks($relay);
 
         $relay->addProvider(new OpenAICompatibleProvider(
             'primary',
@@ -164,6 +202,44 @@ class RelayGatewayService
             ));
         }
 
+        if ($this->hasAnthropic()) {
+            // Claude 走 Anthropic Messages 协议，model id 也用装饰器覆写
+            $anthropic = new AnthropicProvider(
+                'anthropic',
+                $this->config->string('ai_anthropic_api_key'),
+                $this->config->string('ai_anthropic_base_url'),
+                $this->http,
+            );
+            $relay->addProvider(new ModelOverrideProvider(
+                $anthropic,
+                $this->config->string('ai_anthropic_model'),
+            ));
+        }
+
         return $relay;
+    }
+
+    /**
+     * 注册 relay v1.0 事件钩子：把重试与降级事件旁路写入日志，便于监控告警。
+     * 钩子内异常由 relay 吞掉并记录 relay.hook.error，不会影响请求主流程。
+     */
+    protected function registerHooks(Relay $relay): void
+    {
+        $relay->onRetry(function (string $provider, int $attempt, Throwable $error, int $delayMs): void {
+            $this->logger->warning('relay.hook.retry', [
+                'provider' => $provider,
+                'attempt' => $attempt,
+                'delay_ms' => $delayMs,
+                'error' => $error->getMessage(),
+            ]);
+        });
+
+        $relay->onFallback(function (string $from, ?string $to, ?Throwable $error): void {
+            $this->logger->warning('relay.hook.fallback', [
+                'from' => $from,
+                'to' => $to ?? '(chain exhausted)',
+                'error' => $error?->getMessage(),
+            ]);
+        });
     }
 }
