@@ -330,7 +330,11 @@ async function reindex(): Promise<void> {
   kbLoading.value = true
   try {
     const result = await aiRagReindex()
-    ElMessage.success(`索引完成：新增 ${result.indexed} 片，跳过 ${result.skipped} 片，共 ${result.chunks} 片`)
+    if (result.mode === 'keyword') {
+      ElMessage.warning(result.message || `索引完成（关键词降级）：新增 ${result.indexed} 片，共 ${result.chunks} 片`)
+    } else {
+      ElMessage.success(`索引完成：新增 ${result.indexed} 片，跳过 ${result.skipped} 片，共 ${result.chunks} 片`)
+    }
     await loadKb()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '重建索引失败')
@@ -494,12 +498,13 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <div class="kb-title"><el-icon><Monitor /></el-icon> 文档向量索引</div>
         <div v-if="kbStats" class="kb-stats">
           <div><span>状态</span><strong>{{ kbStats.enabled ? '已启用' : '未启用' }}</strong></div>
+          <div><span>检索模式</span><strong :style="kbStats.mode === 'keyword' ? 'color:#e6a23c' : ''">{{ kbStats.mode === 'keyword' ? '关键词（向量降级）' : '语义向量' }}</strong></div>
           <div><span>切片数</span><strong>{{ kbStats.chunks }}</strong></div>
           <div><span>向量模型</span><strong>{{ kbStats.model }}</strong></div>
           <div><span>最近索引</span><strong>{{ kbStats.last_indexed_at || '从未' }}</strong></div>
         </div>
         <el-button type="primary" :loading="kbLoading" @click="reindex">重建索引</el-button>
-        <p class="kb-hint">索引项目 Markdown 文档，让助手能基于文档内容精准回答。内容未变化的切片会自动跳过。</p>
+        <p class="kb-hint">索引项目 Markdown 文档，让助手能基于文档内容精准回答。内容未变化的切片会自动跳过。当前 API 渠道不支持向量模型时会自动降级为关键词检索。</p>
       </div>
     </div>
   </div>

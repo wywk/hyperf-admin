@@ -56,7 +56,10 @@ class AiRagService
     /**
      * 重建索引：扫描文档 → 切片 → 向量化 → 写库（按 hash 增量，内容未变则跳过）。
      *
-     * @return array{indexed: int, skipped: int, chunks: int, model: string}
+     * 向量化失败（渠道不支持 /embeddings 等）时降级为纯文本索引：切片照常入库、留空向量，
+     * 检索端会自动回退到关键词匹配，保证助手仍可基于文档回答。
+     *
+     * @return array{indexed: int, skipped: int, chunks: int, model: string, mode: string, message: string}
      */
     public function reindex(): array
     {
@@ -79,18 +82,22 @@ class AiRagService
         }
 
         $indexed = 0;
+        $degraded = false;
         foreach (array_chunk($pending, self::BATCH_SIZE) as $batch) {
-            $vectors = $this->embed(array_column($batch, 'content'));
+            try {
+                $vectors = $this->embed(array_column($batch, 'content'));
+            } catch (Throwable $e) {
+                // 向量服务不可用：本批切片留空向量，仍入库供关键词检索使用
+                $vectors = [];
+                $degraded = true;
+            }
             foreach ($batch as $i => $item) {
                 $vector = $vectors[$i] ?? null;
-                if (! is_array($vector)) {
-                    continue;
-                }
                 Db::table('ai_doc_chunks')->insert([
                     'source' => $item['source'],
                     'heading' => $item['heading'],
                     'content' => $item['content'],
-                    'embedding' => json_encode(array_values($vector)),
+                    'embedding' => is_array($vector) ? json_encode(array_values($vector)) : '',
                     'model' => $model,
                     'hash' => $item['hash'],
                     'indexed_at' => date('Y-m-d H:i:s'),
@@ -118,6 +125,10 @@ class AiRagService
             'skipped' => count($pending) - $indexed,
             'chunks' => (int) Db::table('ai_doc_chunks')->count(),
             'model' => $model,
+            'mode' => $degraded ? 'keyword' : 'semantic',
+            'message' => $degraded
+                ? '向量服务不可用，已降级为关键词索引；文档检索仍可用，但不支持语义相似度匹配。'
+                : '',
         ];
     }
 
@@ -199,10 +210,13 @@ class AiRagService
     {
         $chunks = 0;
         $lastAt = '';
+        $emptyVec = 0;
         try {
-            $row = Db::selectOne('SELECT COUNT(*) AS chunks, MAX(indexed_at) AS last_at FROM ' . $this->table());
+            $row = Db::selectOne('SELECT COUNT(*) AS chunks, MAX(indexed_at) AS last_at, '
+                . "SUM(CASE WHEN embedding = '' THEN 1 ELSE 0 END) AS empty_vec FROM " . $this->table());
             $chunks = (int) ($row->chunks ?? 0);
             $lastAt = (string) ($row->last_at ?? '');
+            $emptyVec = (int) ($row->empty_vec ?? 0);
         } catch (Throwable $e) {
             // 表尚未迁移时优雅降级，不阻断前端
         }
@@ -212,6 +226,7 @@ class AiRagService
             'chunks' => $chunks,
             'last_indexed_at' => $lastAt,
             'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
+            'mode' => $chunks > 0 && $emptyVec === $chunks ? 'keyword' : 'semantic',
         ];
     }
 

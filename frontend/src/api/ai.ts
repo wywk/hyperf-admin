@@ -79,6 +79,7 @@ export interface RagStats {
   chunks: number
   last_indexed_at: string
   model: string
+  mode: 'semantic' | 'keyword'
 }
 
 export interface RagReindexResult {
@@ -86,6 +87,8 @@ export interface RagReindexResult {
   skipped: number
   chunks: number
   model: string
+  mode: 'semantic' | 'keyword'
+  message: string
 }
 
 export function aiBootstrap(): Promise<AiBootstrap> {
