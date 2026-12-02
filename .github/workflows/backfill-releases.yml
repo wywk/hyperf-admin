@@ -2,7 +2,7 @@ name: Backfill Releases
 
 # 从 CHANGELOG.md 为每个版本生成 Release 正文：
 # - 已存在对应 tag 的 Release 则更新正文；不存在则补建（如 v1.0.0）。
-# 触发：手动 workflow_dispatch；以及本文件被推送时自动跑一次（用于批量回填）。
+# 触发：手动 workflow_dispatch；本文件被推送时自动跑一次；打新 tag 后可轻推本文件来同步最新版本正文（脚本幂等）。
 
 on:
   workflow_dispatch:
