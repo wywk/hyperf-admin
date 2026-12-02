@@ -134,6 +134,7 @@ class RelayGatewayService
         }
 
         // 基于已裁剪的 messages 构造带工具的 request（makeRequest 已做 toDtoMessages + trimContext）
+        // tools 为空时传 null（不携带 tools/toolChoice 字段），等价于纯文本对话
         $request = new ChatRequest(
             model: $request->model,
             messages: $request->messages,
@@ -141,8 +142,8 @@ class RelayGatewayService
             maxTokens: $request->maxTokens,
             extra: $request->extra,
             jsonSchema: $request->jsonSchema,
-            tools: $toolDtos,
-            toolChoice: 'auto',
+            tools: $toolDtos === [] ? null : $toolDtos,
+            toolChoice: $toolDtos === [] ? null : 'auto',
         );
 
         $response = $this->buildRelay()->chat($this->chain(), $request);

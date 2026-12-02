@@ -113,9 +113,12 @@ class AiService
         $toolsUsed = [];
         $sources = [];
         $round = 0;
+        $maxRounds = 3;
 
-        while ($round++ < 2) {
-            $result = $this->gateway->chatWithTools($payloadMessages, $tools);
+        while ($round++ < $maxRounds) {
+            // 最后一轮不再提供工具：强制模型基于已收集的工具结果给出最终回答，
+            // 避免模型连续调用工具耗尽轮次后只留下"超出限制"的兜底文案
+            $result = $this->gateway->chatWithTools($payloadMessages, $round === $maxRounds ? [] : $tools);
             $toolCalls = $result['tool_calls'] ?? [];
             if ($toolCalls === []) {
                 return [

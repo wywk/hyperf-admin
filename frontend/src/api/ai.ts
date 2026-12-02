@@ -91,12 +91,19 @@ export interface RagReindexResult {
   message: string
 }
 
+export interface RagDoc {
+  path: string
+  name: string
+  content: string
+}
+
 export function aiBootstrap(): Promise<AiBootstrap> {
   return http.get<AiBootstrap>('/ai/bootstrap', { silent: true })
 }
 
 export function aiChat(message: string, history: ChatMessage[], sessionId?: number): Promise<ChatResult> {
-  return http.post<ChatResult>('/ai/chat', { message, history, session_id: sessionId || undefined }, { silent: true })
+  // 模型响应 + 工具调用（最多两轮）耗时可达数十秒，远超全局 15s 超时，单独放宽
+  return http.post<ChatResult>('/ai/chat', { message, history, session_id: sessionId || undefined }, { silent: true, timeout: 120000 })
 }
 
 export function aiSessionList(): Promise<ChatSession[]> {
@@ -124,17 +131,21 @@ export function aiRagStats(): Promise<RagStats> {
 }
 
 export function aiRagReindex(): Promise<RagReindexResult> {
-  return http.post<RagReindexResult>('/ai/rag/reindex', {})
+  return http.post<RagReindexResult>('/ai/rag/reindex', {}, { timeout: 120000 })
+}
+
+export function aiRagDoc(path: string): Promise<RagDoc> {
+  return http.get<RagDoc>('/ai/rag/doc', { params: { path } })
 }
 
 export function aiCodegenParse(requirement: string): Promise<CodegenSpec> {
-  return http.post<CodegenSpec>('/ai/codegen/parse', { requirement })
+  return http.post<CodegenSpec>('/ai/codegen/parse', { requirement }, { timeout: 120000 })
 }
 
 export function aiCodegenPreview(spec: CodegenSpec): Promise<CodegenPreview> {
-  return http.post<CodegenPreview>('/ai/codegen/preview', { spec })
+  return http.post<CodegenPreview>('/ai/codegen/preview', { spec }, { timeout: 120000 })
 }
 
 export function aiCodegenApply(spec: CodegenSpec): Promise<CodegenResult> {
-  return http.post<CodegenResult>('/ai/codegen/apply', { spec })
+  return http.post<CodegenResult>('/ai/codegen/apply', { spec }, { timeout: 120000 })
 }

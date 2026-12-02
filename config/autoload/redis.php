@@ -22,7 +22,8 @@ return [
             'max_connections' => 10,
             'connect_timeout' => 10.0,
             'wait_timeout' => 3.0,
-            'heartbeat' => -1,
+            // 定期 ping 保活：避免池内连接被 Redis 服务端闲置断开后复用报 read error
+            'heartbeat' => 30,
             'max_idle_time' => (float) env('REDIS_MAX_IDLE_TIME', 60),
         ],
     ],
