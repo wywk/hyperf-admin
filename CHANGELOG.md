@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-02
+
+### Added
+
+- AI answer citations are now clickable: new `GET /ai/rag/doc` endpoint returns the full text of a whitelisted doc (`docs/*.md`, `README*.md`, path traversal blocked). The chat panel renders each source as a link that opens a drawer showing the numbered document text, auto-scrolled to and highlighting the cited line.
+
+### Fixed
+
+- Slow / "network error" AI requests: tool-calling loop raised from 2 to 3 rounds with the final round sent without tools, forcing the model to summarize collected tool results instead of exhausting rounds and falling back to a placeholder answer. Redis connection pool `heartbeat` set to 30s so idle connections are kept alive instead of failing with read errors after server-side idle disconnect. Frontend AI endpoints (`aiChat`, RAG reindex, codegen) now use a dedicated 120s timeout instead of the global 15s one.
+
 ## [1.9.0] - 2026-12-02
 
 ### Added
