@@ -104,6 +104,14 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_anthropic_base_url', '', Config::TYPE_STRING, 'Anthropic Base URL', 'Claude Messages 协议地址，如 https://api.anthropic.com/v1；留空则不启用该通道', 180],
         ['ai', 'ai_anthropic_api_key', '', Config::TYPE_STRING, 'Anthropic API Key', 'Claude 通道密钥（仅服务端，不下发前端）', 190],
         ['ai', 'ai_anthropic_model', '', Config::TYPE_STRING, 'Anthropic 模型名称', 'Claude 通道模型，如 claude-3-5-sonnet-20241022；与 OpenAI 模型 id 不同，会自动覆写', 200],
+        // relay v1.3~v1.5：重试策略 / 上下文裁剪 / 出站脱敏
+        ['ai', 'ai_retry_strategy', 'linear', Config::TYPE_STRING, '重试退避策略', 'relay 网关：linear 固定延迟（默认）/ exponential 指数退避+抖动；429 Retry-After 始终优先生效', 210],
+        ['ai', 'ai_retry_base_ms', '300', Config::TYPE_NUMBER, '退避基础毫秒', '指数退避的初始延迟，默认 300ms（按 multiplier 逐次放大，上限见 max_ms）', 220],
+        ['ai', 'ai_retry_multiplier', '2.0', Config::TYPE_STRING, '退避倍数', '指数退避每次放大的倍数，默认 2.0', 230],
+        ['ai', 'ai_retry_max_ms', '30000', Config::TYPE_NUMBER, '退避上限毫秒', '指数退避的单次最大等待，默认 30000ms', 240],
+        ['ai', 'ai_retry_jitter', '0.2', Config::TYPE_STRING, '退避抖动比例', '指数退避的随机抖动比例 0-1，默认 0.2，避免多实例同时重试', 250],
+        ['ai', 'ai_context_max_tokens', '0', Config::TYPE_NUMBER, '上下文最大 token', 'relay 网关：>0 时按 token 预算裁剪历史（保留系统提示与工具调用对），0 表示不裁剪', 260],
+        ['ai', 'ai_redaction_enabled', '0', Config::TYPE_BOOLEAN, '出站脱敏', '开启后出站前擦除手机号/邮箱/身份证（relay RedactionMiddleware），避免敏感数据进入第三方模型', 270],
     ];
 
     public function run(): void

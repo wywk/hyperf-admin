@@ -56,6 +56,8 @@ final class ModelOverrideProvider implements Provider
             maxTokens: $request->maxTokens,
             extra: $request->extra,
             jsonSchema: $request->jsonSchema,
+            tools: $request->tools,
+            toolChoice: $request->toolChoice,
         );
     }
 }

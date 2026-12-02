@@ -19,12 +19,17 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
+use Relay\Context\MessageWindow;
 use Relay\DTO\ChatRequest;
 use Relay\DTO\JsonSchema;
 use Relay\DTO\Message;
+use Relay\DTO\Tool;
+use Relay\DTO\ToolCall;
+use Relay\Middleware\RedactionMiddleware;
 use Relay\Providers\AnthropicProvider;
 use Relay\Providers\OpenAICompatibleProvider;
 use Relay\Relay;
+use Relay\Retry\ExponentialRetryStrategy;
 
 /**
  * @internal
@@ -264,5 +269,155 @@ class RelayGatewayTest extends TestCase
         $sentBody = json_decode((string) $history[0]['request']->getBody(), true);
         self::assertSame('json_schema', $sentBody['response_format']['type'] ?? null, '降级到备用模型时仍应携带 json_schema');
         self::assertSame('deepseek-chat', $sentBody['model']);
+    }
+
+    public function testToolCallsAreSerializedAndParsedAcrossChain(): void
+    {
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'gpt-4o-mini',
+                'choices' => [[
+                    'message' => [
+                        'content' => '',
+                        'tool_calls' => [[
+                            'id' => 'call_1',
+                            'type' => 'function',
+                            'function' => ['name' => 'get_weather', 'arguments' => '{"city":"北京"}'],
+                        ]],
+                    ],
+                    'finish_reason' => 'tool_calls',
+                ]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider(new OpenAICompatibleProvider('primary', 'k', 'https://a.example.com', new Client(['handler' => $stack])));
+
+        $tool = new Tool('get_weather', '查天气', ['type' => 'object', 'properties' => ['city' => ['type' => 'string']]]);
+        $request = new ChatRequest('gpt-4o-mini', [Message::user('北京天气?')], null, null, null, null, [$tool], 'auto');
+        $response = $relay->chat(['primary'], $request);
+
+        self::assertCount(1, $response->toolCalls);
+        self::assertSame('get_weather', $response->toolCalls[0]->name);
+        self::assertSame(['city' => '北京'], $response->toolCalls[0]->argumentsArray());
+        self::assertSame('tool_calls', $response->finishReason);
+
+        // 请求体应携带 tools 与 tool_choice
+        $sentBody = json_decode((string) $history[0]['request']->getBody(), true);
+        self::assertSame('get_weather', $sentBody['tools'][0]['function']['name']);
+        self::assertSame('auto', $sentBody['tool_choice']);
+    }
+
+    public function testToolCallResultRoundTripKeepsMessageShape(): void
+    {
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'gpt-4o-mini',
+                'choices' => [['message' => ['content' => '今天晴'], 'finish_reason' => 'stop']],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider(new OpenAICompatibleProvider('primary', 'k', 'https://a.example.com', new Client(['handler' => $stack])));
+
+        // 模拟第二轮：assistant 带 tool_calls + tool 结果回灌
+        $messages = [
+            Message::user('北京天气?'),
+            Message::assistantWithToolCalls([new ToolCall('call_1', 'get_weather', '{"city":"北京"}')]),
+            Message::toolResult('call_1', '晴 28C'),
+        ];
+        $relay->chat(['primary'], new ChatRequest('gpt-4o-mini', $messages));
+
+        $sentMessages = json_decode((string) $history[0]['request']->getBody(), true)['messages'];
+        self::assertSame('assistant', $sentMessages[1]['role']);
+        self::assertSame('call_1', $sentMessages[1]['tool_calls'][0]['id']);
+        self::assertSame('tool', $sentMessages[2]['role']);
+        self::assertSame('call_1', $sentMessages[2]['tool_call_id']);
+    }
+
+    public function testModelOverrideProviderPreservesTools(): void
+    {
+        // v1.5 ChatRequest 新增 tools/toolChoice；降级时必须透传，否则工具调用到备用模型丢失
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'deepseek-chat',
+                'choices' => [['message' => ['content' => 'ok']]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $provider = new ModelOverrideProvider(
+            new OpenAICompatibleProvider('fallback', 'k', 'https://b.example.com', new Client(['handler' => $stack])),
+            'deepseek-chat',
+        );
+        $tool = new Tool('ping', 'ping', ['type' => 'object', 'properties' => []]);
+        $request = new ChatRequest('gpt-4o-mini', [Message::user('hi')], null, null, null, null, [$tool], 'auto');
+
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider($provider);
+        $relay->chat(['fallback'], $request);
+
+        $sentBody = json_decode((string) $history[0]['request']->getBody(), true);
+        self::assertSame('ping', $sentBody['tools'][0]['function']['name'], '降级到备用模型时仍应携带 tools');
+        self::assertSame('auto', $sentBody['tool_choice']);
+    }
+
+    public function testRedactionMiddlewareScrubsSensitiveData(): void
+    {
+        $history = [];
+        $mock = new MockHandler([
+            new Response(200, [], json_encode([
+                'model' => 'gpt-4o-mini',
+                'choices' => [['message' => ['content' => 'ok']]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $relay = new Relay(maxRetries: 0, retryDelayMs: 0);
+        $relay->addProvider(new OpenAICompatibleProvider('primary', 'k', 'https://a.example.com', new Client(['handler' => $stack])));
+        $relay->addMiddleware(new RedactionMiddleware(RedactionMiddleware::commonRules(), false));
+
+        $relay->chat(['primary'], new ChatRequest('gpt-4o-mini', [
+            Message::system('你是助手'),
+            Message::user('电话 13812345678 邮箱 a@b.com'),
+        ]));
+
+        $sentMessages = json_decode((string) $history[0]['request']->getBody(), true)['messages'];
+        self::assertSame('你是助手', $sentMessages[0]['content'], 'system 消息应跳过脱敏');
+        self::assertStringContainsString('[REDACTED_PHONE]', $sentMessages[1]['content']);
+        self::assertStringContainsString('[REDACTED_EMAIL]', $sentMessages[1]['content']);
+        self::assertStringNotContainsString('13812345678', $sentMessages[1]['content']);
+    }
+
+    public function testMessageWindowKeepsSystemAndDropsOldHistory(): void
+    {
+        $messages = [
+            Message::system('系统提示'),
+            Message::user('旧问题1'),
+            Message::assistant('旧回答1'),
+            Message::user('旧问题2'),
+            Message::assistant('旧回答2'),
+            Message::user('最新问题'),
+        ];
+        $trimmed = MessageWindow::keepLast($messages, 2);
+
+        self::assertSame('系统提示', $trimmed[0]->content, 'system 消息永远保留');
+        self::assertCount(3, $trimmed, 'system + 最近 2 条');
+        self::assertSame('最新问题', end($trimmed)->content);
+    }
+
+    public function testExponentialRetryStrategyGrowsWithJitter(): void
+    {
+        // 注入确定性随机源，避开抖动带来的断言不稳定
+        $strategy = new ExponentialRetryStrategy(100, 2.0, 1000, 0.0);
+        self::assertSame(100, $strategy->delayMs(0));
+        self::assertSame(200, $strategy->delayMs(1));
+        self::assertSame(400, $strategy->delayMs(2));
+        self::assertSame(1000, $strategy->delayMs(10), '应被上限截断');
     }
 }

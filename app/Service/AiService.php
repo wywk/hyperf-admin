@@ -14,17 +14,14 @@ namespace App\Service;
 
 use App\Common\ApiCode;
 use App\Exception\BusinessException;
-use GuzzleHttp\Client;
-use Hyperf\Guzzle\ClientFactory;
-use stdClass;
 use Throwable;
 
 /**
- * AI 助手：对接 OpenAI 兼容的 chat/completions 接口。
+ * AI 助手：所有模型请求统一经 RelayGatewayService 发出。
  *
  * 设计要点：
  * - 密钥只在服务端读取配置中心，绝不下发前端
- * - 支持只读内置工具（function calling）：系统统计 / 配置摘要 / 文档检索，绝不执行写操作
+ * - 支持只读内置工具（relay v1.1 function calling）：系统统计 / 配置摘要 / 文档检索，绝不执行写操作
  * - 工具结果回填后让模型再总结一轮，最多两轮，避免无限调用
  * - 未启用或缺少凭据时直接给出明确提示，不发起外部请求
  */
@@ -33,16 +30,12 @@ class AiService
     /** 对话上下文：只保留最近 N 条，控制 token */
     private const MAX_HISTORY = 12;
 
-    protected Client $http;
-
     public function __construct(
         protected ConfigService $config,
         protected DashboardService $dashboard,
         protected AiRagService $rag,
         protected RelayGatewayService $gateway,
-        ClientFactory $clientFactory
     ) {
-        $this->http = $clientFactory->create(['timeout' => 60]);
     }
 
     public function isEnabled(): bool
@@ -101,54 +94,62 @@ class AiService
             $payloadMessages[] = ['role' => $role, 'content' => mb_substr((string) ($msg['content'] ?? ''), 0, 4000)];
         }
 
-        // 网关模式（ai_gateway_enabled）：纯文本对话走 relay，享受重试 / 降级链 /
-        // 结构化日志 / token 统计。工具调用、代码生成、RAG 仍走下方原实现，
-        // 因为 relay 的响应只保留 content、不保留 tool_calls。
-        if ($this->config->bool('ai_gateway_enabled', false) && $this->gateway->isConfigured()) {
+        // 所有请求统一经 relay 网关（v1.1 起响应保留 tool_calls，内置工具不再走手写 Guzzle）
+        $toolsEnabled = $this->config->bool('ai_tools_enabled', true);
+        if (! $toolsEnabled) {
+            // 纯文本：走网关聊天，享受重试 / 降级链 / 结构化日志 / token 统计
             $result = $this->gateway->chat($payloadMessages);
             return [
                 'content' => trim($result['content']),
                 'tools_used' => [],
                 'model' => $result['model'],
                 'sources' => [],
-                'provider' => $result['provider'],
-                'usage' => $result['usage'],
+                'provider' => $result['provider'] ?? null,
+                'usage' => $result['usage'] ?? null,
             ];
         }
 
-        $tools = $this->config->bool('ai_tools_enabled', true) ? $this->toolDefinitions() : [];
+        $tools = $this->toolDefinitions();
         $toolsUsed = [];
         $sources = [];
         $round = 0;
 
         while ($round++ < 2) {
-            $response = $this->request($payloadMessages, $tools);
-            $choice = $response['choices'][0]['message'] ?? [];
-            $toolCalls = $choice['tool_calls'] ?? [];
-            if (! is_array($toolCalls) || $toolCalls === []) {
+            $result = $this->gateway->chatWithTools($payloadMessages, $tools);
+            $toolCalls = $result['tool_calls'] ?? [];
+            if ($toolCalls === []) {
                 return [
-                    'content' => trim((string) ($choice['content'] ?? '')),
+                    'content' => trim($result['content']),
                     'tools_used' => $toolsUsed,
-                    'model' => (string) ($response['model'] ?? $this->config->string('ai_model', '')),
+                    'model' => $result['model'],
                     'sources' => $sources,
+                    'provider' => $result['provider'] ?? null,
+                    'usage' => $result['usage'] ?? null,
                 ];
             }
 
             // 把 assistant 的工具调用原样加入上下文，再逐条回填工具结果
-            $payloadMessages[] = ['role' => 'assistant', 'content' => $choice['content'] ?? '', 'tool_calls' => $toolCalls];
+            $payloadMessages[] = [
+                'role' => 'assistant',
+                'content' => $result['content'],
+                'tool_calls' => array_map(static fn (array $call): array => [
+                    'id' => $call['id'],
+                    'type' => 'function',
+                    'function' => ['name' => $call['name'], 'arguments' => $call['arguments']],
+                ], $toolCalls),
+            ];
             foreach ($toolCalls as $call) {
-                $function = $call['function'] ?? [];
-                $name = (string) ($function['name'] ?? '');
-                $arguments = $this->decodeArguments((string) ($function['arguments'] ?? '{}'));
-                $result = $this->runTool($name, $arguments);
+                $name = (string) ($call['name'] ?? '');
+                $arguments = $this->decodeArguments((string) ($call['arguments'] ?? '{}'));
+                $toolResult = $this->runTool($name, $arguments);
                 $toolsUsed[] = $name;
-                if ($name === 'docs_search' && isset($result['sources']) && is_array($result['sources'])) {
-                    $sources = $result['sources'];
+                if ($name === 'docs_search' && isset($toolResult['sources']) && is_array($toolResult['sources'])) {
+                    $sources = $toolResult['sources'];
                 }
                 $payloadMessages[] = [
                     'role' => 'tool',
                     'tool_call_id' => (string) ($call['id'] ?? ''),
-                    'content' => mb_substr((string) json_encode($result['hits'] ?? $result, JSON_UNESCAPED_UNICODE), 0, 6000),
+                    'content' => mb_substr((string) json_encode($toolResult['hits'] ?? $toolResult, JSON_UNESCAPED_UNICODE), 0, 6000),
                 ];
             }
         }
@@ -157,76 +158,29 @@ class AiService
     }
 
     /**
-     * @param array<int, array<string, mixed>> $messages
-     * @param array<int, array<string, mixed>> $tools
-     * @return array<string, mixed>
-     */
-    private function request(array $messages, array $tools): array
-    {
-        $baseUrl = rtrim($this->config->string('ai_base_url'), '/');
-        $body = [
-            'model' => $this->config->string('ai_model', 'gpt-4o-mini'),
-            'messages' => $messages,
-            'temperature' => (float) $this->config->string('ai_temperature', '0.3'),
-            'max_tokens' => $this->config->int('ai_max_tokens', 1024),
-        ];
-        if ($tools !== []) {
-            $body['tools'] = $tools;
-            $body['tool_choice'] = 'auto';
-        }
-        try {
-            $resp = $this->http->post($baseUrl . '/chat/completions', [
-                'headers' => [
-                    'Authorization' => 'Bearer ' . $this->config->string('ai_api_key'),
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => $body,
-            ]);
-            $decoded = json_decode((string) $resp->getBody(), true);
-            if (! is_array($decoded) || isset($decoded['error'])) {
-                throw new BusinessException(ApiCode::FAILED, '模型服务返回错误：' . (string) ($decoded['error']['message'] ?? '未知错误'));
-            }
-
-            return $decoded;
-        } catch (BusinessException $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            throw new BusinessException(ApiCode::FAILED, '调用模型服务失败：' . $e->getMessage());
-        }
-    }
-
-    /**
      * @return array<int, array<string, mixed>>
      */
     private function toolDefinitions(): array
     {
+        // 简单格式交给 RelayGatewayService 转成 relay Tool DTO（协议差异由 relay 处理）
         return [
             [
-                'type' => 'function',
-                'function' => [
-                    'name' => 'system_stats',
-                    'description' => '查询系统当前运行概况：用户数、登录/操作趋势、审批统计、健康指标。无需参数。',
-                    'parameters' => ['type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false],
-                ],
+                'name' => 'system_stats',
+                'description' => '查询系统当前运行概况：用户数、登录/操作趋势、审批统计、健康指标。无需参数。',
+                'parameters' => [],
             ],
             [
-                'type' => 'function',
-                'function' => [
-                    'name' => 'config_summary',
-                    'description' => '查询系统配置摘要（不含密钥等敏感值）。无需参数。',
-                    'parameters' => ['type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false],
-                ],
+                'name' => 'config_summary',
+                'description' => '查询系统配置摘要（不含密钥等敏感值）。无需参数。',
+                'parameters' => [],
             ],
             [
-                'type' => 'function',
-                'function' => [
-                    'name' => 'docs_search',
-                    'description' => '在项目文档中检索内容（语义检索优先，返回带来源的片段）。用于回答「怎么用/怎么配置」类问题。',
-                    'parameters' => [
-                        'type' => 'object',
-                        'properties' => ['keyword' => ['type' => 'string', 'description' => '检索关键词']],
-                        'required' => ['keyword'],
-                    ],
+                'name' => 'docs_search',
+                'description' => '在项目文档中检索内容（语义检索优先，返回带来源的片段）。用于回答「怎么用/怎么配置」类问题。',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => ['keyword' => ['type' => 'string', 'description' => '检索关键词']],
+                    'required' => ['keyword'],
                 ],
             ],
         ];
