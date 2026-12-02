@@ -164,6 +164,27 @@ class AiController extends AbstractController
     }
 
     /**
+     * GET /api/ai/rag/doc：读取一份已收录文档原文（引用来源点击查看）.
+     */
+    #[SwGet(
+        path: '/api/ai/rag/doc',
+        operationId: 'aiRagDoc',
+        summary: '读取已收录文档原文',
+        tag: 'AI 助手',
+        responses: [new SwResp(desc: '{path, name, content}')]
+    )]
+    public function ragDoc(): ResponseInterface
+    {
+        $data = $this->validatorFactory->make($this->request->all(), [
+            'path' => 'required|string|max:255',
+        ], [
+            'path.required' => '请提供文档路径',
+        ])->validate();
+
+        return ApiResponse::success($this->rag->readDoc((string) $data['path']));
+    }
+
+    /**
      * POST /api/ai/codegen/parse：把自然语言需求解析成结构化模块定义（不落盘）.
      */
     #[SwPost(

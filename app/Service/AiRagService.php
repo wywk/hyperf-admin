@@ -205,6 +205,26 @@ class AiRagService
         return $hits;
     }
 
+    /**
+     * 读取一份已收录文档的原文（供前端「引用来源」点击查看）。
+     * 只允许读 collectDocuments() 白名单内的文件，防止路径穿越。
+     *
+     * @return array{path: string, name: string, content: string}
+     */
+    public function readDoc(string $path): array
+    {
+        $docs = $this->collectDocuments();
+        if (! isset($docs[$path])) {
+            throw new BusinessException(ApiCode::FAILED, '文档不存在或未被知识库收录');
+        }
+
+        return [
+            'path' => $path,
+            'name' => basename($path),
+            'content' => $docs[$path],
+        ];
+    }
+
     /** 索引状态（供管理端展示） */
     public function stats(): array
     {

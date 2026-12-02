@@ -4,10 +4,10 @@ import { ChatDotRound, Close, MagicStick, Monitor, Promotion, Document, Plus, De
 import { ElMessage, ElMessageBox } from '@/plugins/element'
 import {
   aiBootstrap, aiChat, aiCodegenApply, aiCodegenParse, aiCodegenPreview,
-  aiRagReindex, aiRagStats, aiSessionCreate, aiSessionDelete, aiSessionList,
+  aiRagDoc, aiRagReindex, aiRagStats, aiSessionCreate, aiSessionDelete, aiSessionList,
   aiSessionMessages, aiSessionRename,
   type ChatMessage, type ChatSource, type ChatSession, type StoredMessage,
-  type CodegenField, type CodegenSpec, type CodegenPreview, type RagStats,
+  type CodegenField, type CodegenSpec, type CodegenPreview, type RagDoc, type RagStats,
 } from '@/api/ai'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -315,6 +315,45 @@ async function applyGen(): Promise<void> {
 const kbStats = ref<RagStats | null>(null)
 const kbLoading = ref(false)
 
+/* ---------------- 引用来源查看 ---------------- */
+const docDrawer = ref(false)
+const docLoading = ref(false)
+const doc = ref<RagDoc | null>(null)
+const docTargetLine = ref(0)
+const docLines = ref<string[]>([])
+
+/** 打开引用来源：拉取文档原文，并解析目标行号（「第 N 行」）或标题行。 */
+async function openSource(s: ChatSource): Promise<void> {
+  docDrawer.value = true
+  docLoading.value = true
+  doc.value = null
+  docLines.value = []
+  docTargetLine.value = 0
+  try {
+    const result = await aiRagDoc(s.source)
+    doc.value = result
+    docLines.value = result.content.split('\n')
+    const lineMatch = /第\s*(\d+)\s*行/.exec(s.heading)
+    if (lineMatch) {
+      docTargetLine.value = Number(lineMatch[1])
+    } else if (s.heading) {
+      // 语义切片没有行号：按标题文本在文档中定位
+      const idx = docLines.value.findIndex((l) => l.trim() === s.heading.trim() || l.replace(/^#+\s*/, '').trim() === s.heading.trim())
+      docTargetLine.value = idx >= 0 ? idx + 1 : 0
+    }
+    await nextTick()
+    requestAnimationFrame(() => {
+      document.querySelector('.doc-line.highlight')?.scrollIntoView({ block: 'center' })
+    })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载文档失败')
+    docDrawer.value = false
+  } finally {
+    docLoading.value = false
+  }
+}
+
+
 async function loadKb(): Promise<void> {
   kbLoading.value = true
   try {
@@ -411,7 +450,7 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
               </div>
               <div v-if="msg.sources && msg.sources.length" class="source-list">
                 <div class="source-title">引用来源</div>
-                <div v-for="(s, si) in msg.sources" :key="si" class="source-item">
+                <div v-for="(s, si) in msg.sources" :key="si" class="source-item" title="点击查看文档原文" @click="openSource(s)">
                   <el-icon><Document /></el-icon>
                   <span>{{ s.source }} · {{ s.heading }}</span>
                 </div>
@@ -507,6 +546,24 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <p class="kb-hint">索引项目 Markdown 文档，让助手能基于文档内容精准回答。内容未变化的切片会自动跳过。当前 API 渠道不支持向量模型时会自动降级为关键词检索。</p>
       </div>
     </div>
+
+    <!-- 引用来源文档查看 -->
+    <el-drawer v-model="docDrawer" :title="doc?.name || '文档'" size="55%" append-to-body>
+      <div v-loading="docLoading" class="doc-view">
+        <div v-if="doc" class="doc-path"><el-icon><Document /></el-icon> {{ doc.path }}</div>
+        <div class="doc-body">
+          <div
+            v-for="(line, li) in docLines"
+            :key="li"
+            class="doc-line"
+            :class="{ highlight: li + 1 === docTargetLine }"
+          >
+            <span class="doc-line-no">{{ li + 1 }}</span>
+            <span class="doc-line-text">{{ line || ' ' }}</span>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -545,7 +602,17 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 .tool-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .source-list { margin-top: 10px; border-top: 1px dashed var(--app-border); padding-top: 8px; }
 .source-title { font-size: 11px; color: var(--app-muted); margin-bottom: 4px; }
-.source-item { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #6366f1; margin-top: 2px; }
+.source-item { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #6366f1; margin-top: 2px; cursor: pointer; }
+.source-item:hover { text-decoration: underline; }
+
+/* 引用来源文档抽屉 */
+.doc-view { display: flex; flex-direction: column; height: 100%; gap: 10px; }
+.doc-path { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-muted); }
+.doc-body { flex: 1; overflow: auto; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-bg, var(--app-card, #fff)); font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; line-height: 1.7; }
+.doc-line { display: flex; min-width: max-content; padding: 0 10px; }
+.doc-line.highlight { background: rgba(99, 102, 241, 0.15); }
+.doc-line-no { width: 44px; flex-shrink: 0; text-align: right; padding-right: 12px; color: var(--app-muted); user-select: none; }
+.doc-line-text { white-space: pre-wrap; word-break: break-all; }
 .cursor { display: inline-block; width: 2px; height: 14px; background: currentColor; margin-left: 2px; animation: blink 1s infinite; vertical-align: middle; }
 @keyframes blink { 50% { opacity: 0; } }
 .ai-input { padding: 12px 18px 4px; border-top: 1px solid var(--app-border); display: flex; flex-direction: column; gap: 10px; }

@@ -105,6 +105,7 @@ Router::addGroup('/api', function () {
     Router::post('/ai/sessions/{id:[0-9]+}/rename', [AiController::class, 'sessionRename']);
     Router::post('/ai/sessions/{id:[0-9]+}/delete', [AiController::class, 'sessionDelete']);
     Router::get('/ai/rag/stats', [AiController::class, 'ragStats']);
+    Router::get('/ai/rag/doc', [AiController::class, 'ragDoc']);
     Router::post('/ai/rag/reindex', [AiController::class, 'ragReindex']);
     Router::post('/ai/codegen/parse', [AiController::class, 'codegenParse']);
     Router::post('/ai/codegen/preview', [AiController::class, 'codegenPreview']);
