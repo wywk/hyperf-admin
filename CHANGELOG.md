@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
 ### Added
 
 - Upgraded `relay-php/relay` to v1.5.0. All AI chat requests (plain text and built-in tools) now go through the relay gateway: the hand-written Guzzle function-calling implementation in `AiService` was removed in favor of relay v1.1 `Tool`/`ToolCall` support, so tool calls gain the same retry / fallback chain, structured logs and token stats. Added optional exponential backoff with jitter (`ai_retry_strategy=exponential` plus `ai_retry_*` config), outbound redaction via `RedactionMiddleware` (`ai_redaction_enabled`, scrubs phone/email/Chinese ID), and history trimming via `MessageWindow` (`ai_context_max_tokens`, keeps system messages and tool call/result pairs intact). HTTP 429 `Retry-After` and typed provider exceptions from relay are honored automatically.
