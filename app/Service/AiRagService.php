@@ -175,7 +175,7 @@ class AiRagService
         }
         $hits = [];
         foreach ($this->collectDocuments() as $source => $content) {
-            $lines = preg_split('/\R/', $content) ?: [];
+            $lines = preg_split('/\R/u', $content) ?: [];
             foreach ($lines as $i => $line) {
                 if (stripos($line, $keyword) !== false) {
                     $hits[] = [
@@ -308,7 +308,7 @@ class AiRagService
             }
             $buffer = '';
         };
-        foreach (preg_split('/\R/', $content) ?: [] as $line) {
+        foreach (preg_split('/\R/u', $content) ?: [] as $line) {
             if (preg_match('/^(#{1,6})\s+(.+)$/', trim($line), $m) === 1) {
                 $flush();
                 $heading = trim($m[2]);
