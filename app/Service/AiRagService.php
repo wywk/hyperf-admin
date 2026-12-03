@@ -17,6 +17,7 @@ use App\Exception\BusinessException;
 use GuzzleHttp\Client;
 use Hyperf\DbConnection\Db;
 use Hyperf\Guzzle\ClientFactory;
+use Relay\RelayFactory;
 use Relay\Retrieval\CachedRetriever;
 use Throwable;
 
@@ -286,33 +287,30 @@ class AiRagService
     }
 
     /**
+     * 调用 OpenAI 兼容 /embeddings 接口向量化（relay v1.8 OpenAICompatibleEmbedder）。
+     * 错误映射为 relay typed 异常（401/429/5xx 等），与 chat 渠道行为一致；
+     * 返回值已按上游 index 重排，与输入一一对应。
+     *
      * @param array<int, string> $inputs
      * @return array<int, array<int, float>>
      */
     private function embed(array $inputs): array
     {
-        $baseUrl = rtrim($this->config->string('ai_base_url'), '/');
-        $resp = $this->http->post($baseUrl . '/embeddings', [
-            'headers' => [
-                'Authorization' => 'Bearer ' . $this->config->string('ai_api_key'),
-                'Content-Type' => 'application/json',
-            ],
-            'json' => [
-                'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
-                'input' => array_values($inputs),
-            ],
-        ]);
-        $decoded = json_decode((string) $resp->getBody(), true);
-        if (! is_array($decoded) || isset($decoded['error'])) {
-            throw new BusinessException(ApiCode::FAILED, '向量服务返回错误：' . (string) ($decoded['error']['message'] ?? '未知错误'));
+        if ($inputs === []) {
+            return [];
         }
-        $data = $decoded['data'] ?? [];
-        usort($data, static fn (array $a, array $b): int => ($a['index'] ?? 0) <=> ($b['index'] ?? 0));
+        $embedder = RelayFactory::embedder([
+            'name' => 'hyperf-admin-rag',
+            'api_key' => $this->config->string('ai_api_key'),
+            'base_uri' => rtrim($this->config->string('ai_base_url'), '/'),
+            'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
+            // 复用连接池客户端（timeout 60s）
+            'client' => $this->http,
+            // 部分模型支持输出降维（text-embedding-3、bge-m3）；0 表示不指定
+            'dimensions' => $this->config->int('ai_embedding_dimensions', 0) ?: null,
+        ]);
 
-        return array_map(static function (array $item): array {
-            $embedding = $item['embedding'] ?? [];
-            return is_array($embedding) ? array_map('floatval', $embedding) : [];
-        }, $data);
+        return $embedder->embed(array_values($inputs))->vectors;
     }
 
     /** @param array<int, float> $a @param array<int, float> $b */

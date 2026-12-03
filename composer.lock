@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7d90ac2061745ee84663c72c7479c7df",
+    "content-hash": "b8a307fde9f583ed56c6eb327a3a8c9c",
     "packages": [
         {
             "name": "carbonphp/carbon-doctrine-types",
@@ -5203,16 +5203,16 @@
         },
         {
             "name": "relay-php/relay",
-            "version": "v1.7.3",
+            "version": "v1.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/wywk/relay-php.git",
-                "reference": "e28c82fe4dc2c541c4e0a32b272c3a36837c62f6"
+                "reference": "9940a844019e30fd403c609386fe661668457bda"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/wywk/relay-php/zipball/e28c82fe4dc2c541c4e0a32b272c3a36837c62f6",
-                "reference": "e28c82fe4dc2c541c4e0a32b272c3a36837c62f6",
+                "url": "https://api.github.com/repos/wywk/relay-php/zipball/9940a844019e30fd403c609386fe661668457bda",
+                "reference": "9940a844019e30fd403c609386fe661668457bda",
                 "shasum": ""
             },
             "require": {
@@ -5227,6 +5227,8 @@
             },
             "suggest": {
                 "hyperf/cache": "Hyperf bridge (^2.2 || ^3.0): HyperfCacheStore for the retrieval cache",
+                "hyperf/config": "Hyperf bridge (^2.2 || ^3.0): read config/autoload/relay.php for the Hyperf bindings",
+                "hyperf/di": "Hyperf bridge (^2.2 || ^3.0): auto-discovered ConfigProvider injecting Relay and AI",
                 "illuminate/support": "Laravel bridge (^7.0 || ^8.0 || ^9.0 || ^10.0 || ^11.0): RelayServiceProvider + RelayFacade",
                 "symfony/config": "Symfony config validation (^5.4 || ^6.0 || ^7.0)",
                 "symfony/dependency-injection": "Symfony bridge (^5.4 || ^6.0 || ^7.0): RelayExtension",
@@ -5234,6 +5236,9 @@
             },
             "type": "library",
             "extra": {
+                "hyperf": {
+                    "config": "Relay\\Integrations\\Hyperf\\ConfigProvider"
+                },
                 "laravel": {
                     "providers": [
                         "Relay\\Integrations\\Laravel\\RelayServiceProvider"
@@ -5249,12 +5254,14 @@
             "license": [
                 "MIT"
             ],
-            "description": "Framework-agnostic, production-ready LLM gateway client for PHP — Chinese providers first, with retries and fallback built in.",
+            "description": "Framework-agnostic LLM framework for PHP — one AI facade for DeepSeek/Qwen/Claude with presets, retries, fallback and RAG built in.",
             "keywords": [
                 "API-Client",
                 "ai",
+                "ai-framework",
                 "deepseek",
                 "gateway",
+                "hyperf",
                 "llm",
                 "openai",
                 "php",
@@ -5262,9 +5269,9 @@
             ],
             "support": {
                 "issues": "https://github.com/wywk/relay-php/issues",
-                "source": "https://github.com/wywk/relay-php/tree/v1.7.3"
+                "source": "https://github.com/wywk/relay-php/tree/v1.10.0"
             },
-            "time": "2026-12-03T02:06:12+00:00"
+            "time": "2026-12-03T03:51:34+00:00"
         },
         {
             "name": "swow/psr7-plus",

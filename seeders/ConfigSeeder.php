@@ -89,6 +89,7 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_tools_enabled', '1', Config::TYPE_BOOLEAN, '启用内置工具', '允许助手查询系统统计、配置摘要与文档（只读），不会执行写操作', 80],
         ['ai', 'ai_rag_enabled', '0', Config::TYPE_BOOLEAN, '启用文档向量检索', '开启后文档检索改用 embedding 语义匹配（需模型支持 /embeddings）；关闭时用关键词匹配', 90],
         ['ai', 'ai_embedding_model', 'text-embedding-3-small', Config::TYPE_STRING, '向量模型', '用于文档与问题向量化的模型（OpenAI 兼容 /embeddings 接口）', 100],
+        ['ai', 'ai_embedding_dimensions', '0', Config::TYPE_NUMBER, '向量输出维度', '部分模型支持降维（text-embedding-3、bge-m3）；0 表示使用模型默认维度', 105],
         ['ai', 'ai_rag_top_k', '4', Config::TYPE_NUMBER, '检索片段数', '语义检索返回的最相关片段数量（1-10）', 110],
         // relay v1.7 检索缓存：归一化查询后缓存检索结果，近似重复提问不再重复调用向量/知识库
         ['ai', 'ai_rag_cache_enabled', '1', Config::TYPE_BOOLEAN, '启用检索缓存', '开启后相同/近似提问复用检索结果；重建索引时自动清理缓存', 111],
