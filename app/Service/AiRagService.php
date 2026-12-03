@@ -124,13 +124,22 @@ class AiRagService
      */
     public function rawSearch(string $keyword, int $topK): array
     {
-        try {
-            $vectors = $this->embed([$keyword]);
-            $queryVector = $vectors[0] ?? null;
-            if (! is_array($queryVector)) {
-                return $this->keywordSearch($keyword, $topK);
+        // 向量渠道短熔断：渠道不可用时每次检索都要白等一次失败的 /embeddings 请求，
+        // 失败后置 30s 熔断标记，期间直接走关键词检索（重建索引不受熔断影响，强制重试）
+        $queryVector = null;
+        if (! $this->redis->get('rag:embed:down')) {
+            try {
+                $vectors = $this->embed([$keyword]);
+                $queryVector = $vectors[0] ?? null;
+            } catch (Throwable) {
+                $this->redis->set('rag:embed:down', 1, ['ex' => 30]);
             }
+        }
+        if (! is_array($queryVector)) {
+            return $this->keywordSearch($keyword, $topK);
+        }
 
+        try {
             // 主路径：Milvus HNSW 近似检索
             $milvus = $this->milvusStore();
             if ($milvus !== null) {
@@ -253,7 +262,10 @@ class AiRagService
             'chunks' => $chunks,
             'last_indexed_at' => $lastAt,
             'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
-            'mode' => $chunks > 0 && $emptyVec === $chunks ? 'keyword' : 'semantic',
+            // 检索模式：优先取上次重建索引的实测结果（Redis 持久化，见 doReindex），
+            // 避免页面刷新时在"推断值"之间跳变（如空索引时凭空显示"语义向量"）。
+            // 没有实测记录时按向量留存推断；索引为空时向量检索必然不可用，按 keyword 展示。
+            'mode' => $this->resolveStatsMode($chunks, $emptyVec),
             'milvus_enabled' => $this->milvusStore() !== null,
             'milvus_collection' => $this->config->string('ai_rag_milvus_index_collection', 'hyperf_rag_chunks'),
             'cache_enabled' => $this->config->bool('ai_rag_cache_enabled', true),
@@ -267,6 +279,35 @@ class AiRagService
             'semantic_errors' => $semantic['errors'] ?? 0,
             'semantic_hit_rate' => $semantic['hit_rate'] ?? 0.0,
         ];
+    }
+
+    /**
+     * stats() 展示用的检索模式判定：
+     * 1. 优先读上次重建索引的实测结果（rag:index:status）——只有索引非空时才可信；
+     *    milvus 模式还要求 Milvus 配置仍然存在，否则退回推断。
+     * 2. 无实测记录时按向量留存推断；索引为空（chunks=0）时向量检索必然不可用，
+     *    归入 keyword，而不是凭空显示"语义向量"。
+     */
+    private function resolveStatsMode(int $chunks, int $emptyVec): string
+    {
+        $statusRaw = null;
+        try {
+            $statusRaw = $this->redis->get('rag:index:status');
+        } catch (Throwable) {
+            // Redis 不可用时退回推断逻辑
+        }
+        if (is_string($statusRaw) && $statusRaw !== '' && $chunks > 0) {
+            $status = json_decode($statusRaw, true);
+            $mode = is_array($status) ? (string) ($status['mode'] ?? '') : '';
+            if ($mode === 'milvus' && $this->milvusStore() === null) {
+                $mode = '';
+            }
+            if (in_array($mode, ['milvus', 'semantic', 'keyword'], true)) {
+                return $mode;
+            }
+        }
+
+        return $chunks > 0 && $emptyVec < $chunks ? 'semantic' : 'keyword';
     }
 
     /** @return array{indexed: int, skipped: int, chunks: int, model: string, mode: string, message: string} */
@@ -285,9 +326,14 @@ class AiRagService
         }
 
         $pending = [];
+        // 有效切片键必须覆盖当前全量切片（含未变化的存量切片），
+        // 而不是仅本轮新增：否则内容无变化时 pending 为空 → validKeys 为空
+        // → 存量切片全部被下面的清理步骤当作"已失效"删光（切片数反复变 0 的根因）
+        $validKeys = [];
         foreach ($docs as $source => $content) {
             foreach ($this->chunk($content) as $chunk) {
                 $hash = md5($chunk['heading'] . "\n" . $chunk['content']);
+                $validKeys[$source . '|' . $hash] = true;
                 if (isset($existing[$source . '|' . $hash])) {
                     continue;
                 }
@@ -296,14 +342,12 @@ class AiRagService
         }
 
         $indexed = 0;
-        $degraded = false;
         foreach (array_chunk($pending, self::BATCH_SIZE) as $batch) {
             try {
                 $vectors = $this->embed(array_column($batch, 'content'));
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 // 向量服务不可用：本批切片留空向量，仍入库供关键词检索使用
                 $vectors = [];
-                $degraded = true;
             }
             foreach ($batch as $i => $item) {
                 $vector = $vectors[$i] ?? null;
@@ -322,11 +366,7 @@ class AiRagService
             }
         }
 
-        // 删除已不存在或被修改的旧切片
-        $validKeys = [];
-        foreach ($pending as $item) {
-            $validKeys[$item['source'] . '|' . $item['hash']] = true;
-        }
+        // 删除已不存在或被修改的旧切片（validKeys 已含全量切片键，见上文）
         foreach ($existing as $key => $_) {
             if (! isset($validKeys[$key])) {
                 [$source, $hash] = explode('|', $key, 2);
@@ -367,12 +407,30 @@ class AiRagService
         // 索引已变更，清掉两层检索缓存（精确层 + 可选语义层），避免命中过期片段
         $this->cache->invalidate();
 
-        $mode = $milvusSynced ? 'milvus' : ($degraded ? 'keyword' : 'semantic');
+        // 模式判定基于向量真实留存，而非本轮是否发生 embed 失败：
+        // Milvus 同步成功 → milvus；否则库里有可用向量 → semantic（MySQL 余弦）；
+        // 一个可用向量都没有（渠道不支持向量模型）→ keyword 降级。
+        // 这样"无新增切片"的重复重建也不会把降级状态误报成 semantic。
+        $usableVectors = (int) (Db::selectOne(
+            'SELECT COUNT(*) AS c FROM ' . $this->table() . " WHERE embedding != ''"
+        )->c ?? 0);
+        $mode = $milvusSynced ? 'milvus' : ($usableVectors > 0 ? 'semantic' : 'keyword');
         $message = $milvusSynced
             ? '切片已向量化并写入 Milvus，检索走 Milvus 近似检索。'
-            : ($degraded
-                ? '向量服务不可用，已降级为关键词索引；文档检索仍可用，但不支持语义相似度匹配。'
-                : 'Milvus 不可用，检索回退到 MySQL 余弦相似度。');
+            : ($usableVectors > 0
+                ? 'Milvus 不可用，检索回退到 MySQL 余弦相似度。'
+                : '向量服务不可用，已降级为关键词索引；文档检索仍可用，但不支持语义相似度匹配。');
+
+        // 持久化本次重建的实测结果，供 stats() 展示真实检索模式（无 TTL，下次重建时覆盖）
+        try {
+            $this->redis->set('rag:index:status', json_encode([
+                'mode' => $mode,
+                'message' => $message,
+                'at' => date('Y-m-d H:i:s'),
+            ], JSON_UNESCAPED_UNICODE));
+        } catch (Throwable) {
+            // Redis 不可用时不阻断重建，stats 退回推断逻辑
+        }
 
         return [
             'indexed' => $indexed,
