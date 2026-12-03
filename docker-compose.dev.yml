@@ -11,6 +11,8 @@
 #   - 后端 API   http://127.0.0.1:9501
 #   - 前端 Dev   http://127.0.0.1:5173 （/api 自动代理到后端）
 #   - MySQL      宿主 127.0.0.1:3306（容器内 3306）
+#   - Milvus     宿主 127.0.0.1:19530（REST API v2）
+#   - Attu       http://127.0.0.1:8300 （Milvus 数据面板，连接 milvus:19530）
 #
 # 前端依赖需在宿主机安装一次：cd frontend && npm install
 
@@ -82,6 +84,53 @@ services:
     volumes:
       - dev-redis-data:/data
 
+  # Milvus 向量数据库（Standalone 单容器：内嵌 etcd + 本地存储）
+  # RAG 检索 / 语义缓存走 19530 的 REST API v2（HTTP），app 容器通过服务名 milvus:19530 访问。
+  # app 未强依赖 Milvus：Milvus 不可用时检索自动回退 MySQL，服务照常启动。
+  milvus:
+    image: milvusdb/milvus:v2.6.9
+    container_name: hyperf-admin-dev-milvus
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      # 内嵌 etcd 需要放宽 seccomp 限制
+      - seccomp:unconfined
+    environment:
+      # 显式声明单机模式：内嵌 etcd 只允许在 standalone 下使用（必须大写）
+      DEPLOY_MODE: STANDALONE
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      # v2.6.x 镜像不再自带该文件，用 docker/milvus/embedEtcd.yaml 挂载进去
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      # 本地文件存储：不依赖 MinIO
+      COMMON_STORAGETYPE: "local"
+    volumes:
+      - dev-milvus-data:/var/lib/milvus
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "${MILVUS_PORT:-19530}:19530"
+      - "${MILVUS_METRICS_PORT:-9091}:9091"
+
+  # Attu：Milvus 官方图形化管理面板，可视化查看集合 / Schema / 向量数据 / 执行查询
+  attu:
+    image: zilliz/attu:v2.6
+    container_name: hyperf-admin-dev-attu
+    restart: unless-stopped
+    environment:
+      # 默认连接的 Milvus 地址（面板里也可以手动改）
+      MILVUS_URL: milvus:19530
+    ports:
+      - "${ATTU_PORT:-8300}:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+
   frontend:
     image: node:20-alpine
     container_name: hyperf-admin-dev-frontend
@@ -99,4 +148,5 @@ services:
 volumes:
   dev-mysql-data:
   dev-redis-data:
+  dev-milvus-data:
   frontend-node-modules:

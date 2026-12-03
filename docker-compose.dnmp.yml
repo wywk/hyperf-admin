@@ -6,9 +6,10 @@
 #
 # 使用方式（在本文件所在目录执行）：
 #   1) 先起依赖（只需一次）：cd ../../../ && docker compose up -d mysql5 redis
-#   2) 起/重建应用：docker compose -f docker-compose.dnmp.yml up -d
-#   3) 看日志：docker compose -f docker-compose.dnmp.yml logs -f
+#   2) 起/重建应用（含 Milvus 向量库 + Attu 管理界面）：docker compose -f docker-compose.dnmp.yml up -d
+#   3) 看日志：docker compose -f docker-compose.dnmp.yml logs -f [hyperf|milvus]
 #   4) 进容器：docker exec -it hyperf sh
+#   5) Attu 数据面板：浏览器打开 http://localhost:8300（连接 milvus:19530）
 #
 # 注意：dnmp_default 是 dnmp 那份 docker-compose.yml 创建的网络，
 # 如果 dnmp 换了项目名，这里的 external name 也要跟着改。
@@ -16,6 +17,59 @@
 name: hyperf
 
 services:
+  # Milvus 向量数据库（Standalone 单容器：内嵌 etcd + 本地存储）
+  # relay 的 MilvusVectorStore / 语义缓存走 19530 的 REST API v2（HTTP），
+  # hyperf 容器通过服务名 milvus:19530 访问。
+  # 数据落盘 storage/milvus/（已 gitignore）。
+  milvus:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.6.9
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      # 内嵌 etcd 需要放宽 seccomp 限制
+      - seccomp:unconfined
+    environment:
+      # 显式声明单机模式：内嵌 etcd 只允许在 standalone 下使用（必须大写）
+      DEPLOY_MODE: STANDALONE
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      # v2.6.x 镜像不再自带该文件，用 docker/milvus/embedEtcd.yaml 挂载进去
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      # 本地文件存储：不依赖 MinIO
+      COMMON_STORAGETYPE: "local"
+    volumes:
+      - ./storage/milvus/data:/var/lib/milvus
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    networks:
+      - dnmp
+    restart: unless-stopped
+
+  # Attu：Milvus 官方图形化管理面板，可视化查看集合 / Schema / 向量数据 / 执行查询
+  # 浏览器打开 http://localhost:8300，连接地址填 milvus:19530（容器网络内服务名）。
+  attu:
+    image: zilliz/attu:v2.6
+    container_name: attu
+    environment:
+      # 默认连接的 Milvus 地址（面板里也可以手动改）
+      MILVUS_URL: milvus:19530
+    ports:
+      - "8300:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    networks:
+      - dnmp
+    restart: unless-stopped
+
   hyperf:
     image: hyperf/hyperf:8.1-alpine-v3.18-swoole
     container_name: hyperf
