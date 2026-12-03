@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-03
+
+### Added
+
+- Upgraded `relay-php/relay` to v1.7.3. RAG retrieval now goes through relay's `CachedRetriever`: queries are normalized (trim / full-width / lowercase, plus configurable synonyms) before cache-key generation, so near-duplicate questions no longer repeat embedding or knowledge-base lookups. Default store is `hyperf` (follows `config/cache.php`, shared across Swoole workers); `array`, `redis` and full config arrays are also supported. Reindexing invalidates cached entries, and the knowledge-base card shows hit / miss / hit-rate stats.
+
+### Fixed
+
+- The Hyperf cache store is now wired with the injected DI container instead of relying on a global `ApplicationContext`, so retrieving services works during test / CLI bootstrapping as well.
+
 ## [1.10.0] - 2026-12-02
 
 ### Added
