@@ -90,12 +90,23 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_rag_enabled', '0', Config::TYPE_BOOLEAN, '启用文档向量检索', '开启后文档检索改用 embedding 语义匹配（需模型支持 /embeddings）；关闭时用关键词匹配', 90],
         ['ai', 'ai_embedding_model', 'text-embedding-3-small', Config::TYPE_STRING, '向量模型', '用于文档与问题向量化的模型（OpenAI 兼容 /embeddings 接口）', 100],
         ['ai', 'ai_embedding_dimensions', '0', Config::TYPE_NUMBER, '向量输出维度', '部分模型支持降维（text-embedding-3、bge-m3）；0 表示使用模型默认维度', 105],
+        ['ai', 'ai_embedding_base_url', '', Config::TYPE_STRING, '向量 API Base URL', '向量化专用渠道地址；留空则复用 AI 助手主渠道（许多中转渠道不支持 /embeddings）', 106],
+        ['ai', 'ai_embedding_api_key', '', Config::TYPE_STRING, '向量 API Key', '向量化专用渠道密钥（仅服务端使用）；留空则复用主渠道密钥', 107],
         ['ai', 'ai_rag_top_k', '4', Config::TYPE_NUMBER, '检索片段数', '语义检索返回的最相关片段数量（1-10）', 110],
         // relay v1.7 检索缓存：归一化查询后缓存检索结果，近似重复提问不再重复调用向量/知识库
         ['ai', 'ai_rag_cache_enabled', '1', Config::TYPE_BOOLEAN, '启用检索缓存', '开启后相同/近似提问复用检索结果；重建索引时自动清理缓存', 111],
         ['ai', 'ai_rag_cache_ttl', '300', Config::TYPE_NUMBER, '检索缓存 TTL', '检索结果缓存秒数，默认 300；0 表示不过期', 112],
         ['ai', 'ai_rag_cache_store', 'hyperf', Config::TYPE_STRING, '检索缓存后端', 'hyperf（跟随缓存配置，多 worker 共享）/ array（进程内）/ redis / JSON 配置数组', 113],
         ['ai', 'ai_rag_cache_synonyms', '{}', Config::TYPE_STRING, '检索缓存同义词', 'JSON 对象，如 {"怎么装":"如何安装"}；只影响缓存键，不改变实际检索词', 114],
+        // relay v1.9 语义缓存：query 向量化后存 Milvus，相近问法直接复用检索结果（需 Milvus 可用）
+        ['ai', 'ai_rag_semantic_cache_enabled', '0', Config::TYPE_BOOLEAN, '启用语义缓存', '开启后相近问法复用检索结果（走 Milvus 向量匹配）；依赖本地 Milvus 服务', 115],
+        ['ai', 'ai_rag_semantic_cache_threshold', '0.92', Config::TYPE_NUMBER, '语义缓存相似度阈值', '0-1，越大越严格；中文问法相近度通常在 0.85-0.95，出现误命中时上调', 116],
+        ['ai', 'ai_rag_semantic_cache_ttl', '300', Config::TYPE_NUMBER, '语义缓存 TTL', '语义缓存条目过期秒数，默认 300；0 表示不过期', 117],
+        ['ai', 'ai_rag_milvus_base_uri', 'http://milvus:19530', Config::TYPE_STRING, 'Milvus 地址', 'Milvus REST API v2 地址；Docker 部署默认 http://milvus:19530', 118],
+        ['ai', 'ai_rag_milvus_token', '', Config::TYPE_STRING, 'Milvus Token', 'Milvus 开启鉴权时的 Authorization 头值（不带 Bearer）；默认未鉴权留空', 119],
+        ['ai', 'ai_rag_milvus_collection', 'relay_rag_semantic_cache', Config::TYPE_STRING, 'Milvus Collection', '语义缓存使用的集合名；不同集合可隔离多套环境', 120],
+        ['ai', 'ai_rag_milvus_index_collection', 'hyperf_rag_chunks', Config::TYPE_STRING, '文档索引集合', '文档切片向量在 Milvus 中的集合名（主检索存储）', 122],
+        ['ai', 'ai_rag_milvus_dimension', '0', Config::TYPE_NUMBER, 'Milvus 向量维度', '0 表示按向量模型自动推断（text-embedding-3-small=1536、bge-m3=1024 等）；换模型后需重建集合', 121],
         ['ai', 'ai_codegen_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 生成代码', '开启后助手可把自然语言需求转成 CRUD 模块；生成仍需用户预览确认且需 gen.create 权限', 120],
         // relay 网关：开启后纯文本对话走 relay（重试 + 降级 + 结构化日志 + token 统计）；工具调用/代码生成/RAG 不受影响
         ['ai', 'ai_gateway_enabled', '0', Config::TYPE_BOOLEAN, '启用 relay 对话网关', '开启后纯文本对话经 relay 客户端发送，自动重试、支持备用模型降级并记录 token 用量', 125],

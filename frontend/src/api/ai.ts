@@ -79,12 +79,19 @@ export interface RagStats {
   chunks: number
   last_indexed_at: string
   model: string
-  mode: 'semantic' | 'keyword'
+  mode: 'milvus' | 'semantic' | 'keyword'
+  milvus_enabled: boolean
+  milvus_collection: string
   cache_enabled: boolean
   cache_hits: number
   cache_misses: number
   cache_writes: number
   cache_hit_rate: number
+  semantic_enabled: boolean
+  semantic_hits: number
+  semantic_misses: number
+  semantic_errors: number
+  semantic_hit_rate: number
 }
 
 export interface RagReindexResult {
@@ -92,7 +99,7 @@ export interface RagReindexResult {
   skipped: number
   chunks: number
   model: string
-  mode: 'semantic' | 'keyword'
+  mode: 'milvus' | 'semantic' | 'keyword'
   message: string
 }
 

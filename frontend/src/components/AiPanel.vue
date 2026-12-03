@@ -537,11 +537,13 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <div class="kb-title"><el-icon><Monitor /></el-icon> 文档向量索引</div>
         <div v-if="kbStats" class="kb-stats">
           <div><span>状态</span><strong>{{ kbStats.enabled ? '已启用' : '未启用' }}</strong></div>
-          <div><span>检索模式</span><strong :style="kbStats.mode === 'keyword' ? 'color:#e6a23c' : ''">{{ kbStats.mode === 'keyword' ? '关键词（向量降级）' : '语义向量' }}</strong></div>
+          <div><span>检索模式</span><strong :style="kbStats.mode === 'keyword' ? 'color:#e6a23c' : ''">{{ kbStats.mode === 'milvus' ? 'Milvus 向量检索' : kbStats.mode === 'keyword' ? '关键词（向量降级）' : '语义向量' }}</strong></div>
           <div><span>切片数</span><strong>{{ kbStats.chunks }}</strong></div>
+          <div><span>检索存储</span><strong :style="kbStats.milvus_enabled ? '' : 'color:#e6a23c'">{{ kbStats.milvus_enabled ? `Milvus · ${kbStats.milvus_collection}` : '不可用（MySQL 兜底）' }}</strong></div>
           <div><span>向量模型</span><strong>{{ kbStats.model }}</strong></div>
           <div><span>最近索引</span><strong>{{ kbStats.last_indexed_at || '从未' }}</strong></div>
           <div><span>检索缓存</span><strong>{{ kbStats.cache_enabled ? `${kbStats.cache_hits} 命中 / ${kbStats.cache_misses} 未命中（${(kbStats.cache_hit_rate * 100).toFixed(0)}%）` : '未启用' }}</strong></div>
+          <div v-if="kbStats.semantic_enabled"><span>语义缓存</span><strong>{{ `${kbStats.semantic_hits} 命中 / ${kbStats.semantic_misses} 未命中（${(kbStats.semantic_hit_rate * 100).toFixed(0)}%）` }}<span v-if="kbStats.semantic_errors" style="color:#e6a23c"> · 异常 {{ kbStats.semantic_errors }}</span></strong></div>
         </div>
         <el-button type="primary" :loading="kbLoading" @click="reindex">重建索引</el-button>
         <p class="kb-hint">索引项目 Markdown 文档，让助手能基于文档内容精准回答。内容未变化的切片会自动跳过。当前 API 渠道不支持向量模型时会自动降级为关键词检索。</p>

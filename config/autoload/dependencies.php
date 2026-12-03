@@ -9,10 +9,10 @@ declare(strict_types=1);
  * @contact  group@hyperf.io
  * @license  https://github.com/hyperf/hyperf/blob/master/LICENSE
  */
-use App\Factory\CachedRetrieverFactory;
-use Relay\Retrieval\CachedRetriever;
+use App\Factory\RagRetrieverFactory;
+use App\Service\Rag\RetrievalCacheStack;
 
 return [
-    // relay v1.7 检索缓存：跟随 Hyperf cache 配置，跨 worker 共享
-    CachedRetriever::class => CachedRetrieverFactory::class,
+    // relay 检索缓存栈（精确 + 可选语义层）：跟随 Hyperf cache 配置，跨 worker 共享
+    RetrievalCacheStack::class => RagRetrieverFactory::class,
 ];

@@ -14,19 +14,21 @@ namespace App\Service;
 
 use App\Common\ApiCode;
 use App\Exception\BusinessException;
+use App\Service\Rag\RetrievalCacheStack;
 use GuzzleHttp\Client;
 use Hyperf\DbConnection\Db;
 use Hyperf\Guzzle\ClientFactory;
+use Hyperf\Redis\Redis;
 use Relay\RelayFactory;
-use Relay\Retrieval\CachedRetriever;
+use Relay\Retrieval\MilvusVectorStore;
 use Throwable;
 
 /**
  * 文档向量检索（RAG）。
  *
- * - 把项目 Markdown 文档切片，调用 OpenAI 兼容 /embeddings 接口向量化后入库
- * - 检索时把问题向量化，在 PHP 内做余弦相似度排序，返回带来源的片段
- * - 未启用或向量化失败时回退到关键词匹配，保证助手始终可用
+ * - 把项目 Markdown 文档按标题切片，向量化后写入 Milvus（主存储）并同步 MySQL（兜底）
+ * - 检索时把问题向量化，优先查 Milvus（HNSW 近似检索）；Milvus 不可用时回退 MySQL 余弦，
+ *   未启用或向量化失败时再回退关键词匹配，保证助手始终可用
  * - 密钥只在服务端读取配置中心，绝不下发前端
  */
 class AiRagService
@@ -37,11 +39,29 @@ class AiRagService
     /** 单次 embedding 请求最多提交的文本数 */
     private const BATCH_SIZE = 16;
 
+    /** 向量检索的最低相似度，低于该值的片段视为不相关 */
+    private const MIN_SCORE = 0.25;
+
+    /** 常见 embedding 模型的默认输出维度（维度必须与 Milvus collection 一致） */
+    private const MODEL_DIMENSIONS = [
+        'text-embedding-3-small' => 1536,
+        'text-embedding-3-large' => 3072,
+        'bge-m3' => 1024,
+        'text-embedding-v3' => 1024,
+        'embedding-3' => 2048,
+    ];
+
     protected Client $http;
+
+    /** 懒加载的 Milvus 向量库客户端；null 表示不可用（构建失败后不再重试） */
+    protected ?MilvusVectorStore $milvus = null;
+
+    private bool $milvusResolved = false;
 
     public function __construct(
         protected ConfigService $config,
-        protected CachedRetriever $cache,
+        protected RetrievalCacheStack $cache,
+        protected Redis $redis,
         ClientFactory $clientFactory
     ) {
         $this->http = $clientFactory->create(['timeout' => 60]);
@@ -66,76 +86,16 @@ class AiRagService
      */
     public function reindex(): array
     {
-        $model = $this->config->string('ai_embedding_model', 'text-embedding-3-small');
-        $docs = $this->collectDocuments();
-        $existing = [];
-        foreach (Db::select('SELECT source, hash FROM ' . $this->table()) as $row) {
-            $existing[$row->source . '|' . $row->hash] = true;
+        // 并发锁：重建涉及"读存量 → 插入 → 清理失效"多步写操作，
+        // 并发执行（用户重复点击 / CLI 同时跑）会互相踩踏导致切片重复或被清空
+        if (! $this->redis->set('rag:reindex:lock', 1, ['nx', 'ex' => 120])) {
+            throw new BusinessException(ApiCode::FAILED, '重建索引正在进行中，请等待当前任务完成后再试');
         }
-
-        $pending = [];
-        foreach ($docs as $source => $content) {
-            foreach ($this->chunk($content) as $chunk) {
-                $hash = md5($chunk['heading'] . "\n" . $chunk['content']);
-                if (isset($existing[$source . '|' . $hash])) {
-                    continue;
-                }
-                $pending[] = ['source' => $source, 'hash' => $hash] + $chunk;
-            }
+        try {
+            return $this->doReindex();
+        } finally {
+            $this->redis->del('rag:reindex:lock');
         }
-
-        $indexed = 0;
-        $degraded = false;
-        foreach (array_chunk($pending, self::BATCH_SIZE) as $batch) {
-            try {
-                $vectors = $this->embed(array_column($batch, 'content'));
-            } catch (Throwable $e) {
-                // 向量服务不可用：本批切片留空向量，仍入库供关键词检索使用
-                $vectors = [];
-                $degraded = true;
-            }
-            foreach ($batch as $i => $item) {
-                $vector = $vectors[$i] ?? null;
-                Db::table('ai_doc_chunks')->insert([
-                    'source' => $item['source'],
-                    'heading' => $item['heading'],
-                    'content' => $item['content'],
-                    'embedding' => is_array($vector) ? json_encode(array_values($vector)) : '',
-                    'model' => $model,
-                    'hash' => $item['hash'],
-                    'indexed_at' => date('Y-m-d H:i:s'),
-                    'created_at' => date('Y-m-d H:i:s'),
-                    'updated_at' => date('Y-m-d H:i:s'),
-                ]);
-                ++$indexed;
-            }
-        }
-
-        // 删除已不存在或被修改的旧切片
-        $validKeys = [];
-        foreach ($pending as $item) {
-            $validKeys[$item['source'] . '|' . $item['hash']] = true;
-        }
-        foreach ($existing as $key => $_) {
-            if (! isset($validKeys[$key])) {
-                [$source, $hash] = explode('|', $key, 2);
-                Db::table('ai_doc_chunks')->where('source', $source)->where('hash', $hash)->delete();
-            }
-        }
-
-        // 索引已变更，清掉旧的检索缓存，避免命中过期片段（TTL 兜底跨 worker 失效）
-        $this->cache->invalidate('ai-rag');
-
-        return [
-            'indexed' => $indexed,
-            'skipped' => count($pending) - $indexed,
-            'chunks' => (int) Db::table('ai_doc_chunks')->count(),
-            'model' => $model,
-            'mode' => $degraded ? 'keyword' : 'semantic',
-            'message' => $degraded
-                ? '向量服务不可用，已降级为关键词索引；文档检索仍可用，但不支持语义相似度匹配。'
-                : '',
-        ];
     }
 
     /**
@@ -170,6 +130,28 @@ class AiRagService
             if (! is_array($queryVector)) {
                 return $this->keywordSearch($keyword, $topK);
             }
+
+            // 主路径：Milvus HNSW 近似检索
+            $milvus = $this->milvusStore();
+            if ($milvus !== null) {
+                $hits = [];
+                foreach ($milvus->search($queryVector, $topK, self::MIN_SCORE) as $hit) {
+                    $payload = $hit['payload'] ?? [];
+                    $hits[] = [
+                        'source' => (string) ($payload['source'] ?? ''),
+                        'heading' => (string) ($payload['heading'] ?? ''),
+                        'content' => (string) ($payload['content'] ?? ''),
+                        'score' => (float) ($hit['score'] ?? 0.0),
+                    ];
+                }
+                if ($hits !== []) {
+                    return $hits;
+                }
+
+                return $this->keywordSearch($keyword, $topK);
+            }
+
+            // 兜底：Milvus 不可用时在 MySQL 存量向量上做余弦检索
             $rows = Db::select('SELECT source, heading, content, embedding FROM ' . $this->table());
             $scored = [];
             foreach ($rows as $row) {
@@ -187,7 +169,7 @@ class AiRagService
             usort($scored, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
             $hits = array_slice($scored, 0, $topK);
             // 过滤掉明显不相关的片段（相似度太低时宁可让模型回答"未找到"）
-            $hits = array_values(array_filter($hits, static fn (array $h): bool => $h['score'] > 0.25));
+            $hits = array_values(array_filter($hits, static fn (array $h): bool => $h['score'] > self::MIN_SCORE));
 
             return $hits === [] ? $this->keywordSearch($keyword, $topK) : $hits;
         } catch (Throwable $e) {
@@ -262,7 +244,9 @@ class AiRagService
             // 表尚未迁移时优雅降级，不阻断前端
         }
 
-        $cache = $this->cache->getStats();
+        $cacheStats = $this->cache->getStats();
+        $exact = $cacheStats['exact'];
+        $semantic = $cacheStats['semantic'];
 
         return [
             'enabled' => $this->isEnabled(),
@@ -270,11 +254,133 @@ class AiRagService
             'last_indexed_at' => $lastAt,
             'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
             'mode' => $chunks > 0 && $emptyVec === $chunks ? 'keyword' : 'semantic',
+            'milvus_enabled' => $this->milvusStore() !== null,
+            'milvus_collection' => $this->config->string('ai_rag_milvus_index_collection', 'hyperf_rag_chunks'),
             'cache_enabled' => $this->config->bool('ai_rag_cache_enabled', true),
-            'cache_hits' => $cache['hits'],
-            'cache_misses' => $cache['misses'],
-            'cache_writes' => $cache['writes'],
-            'cache_hit_rate' => $cache['hit_rate'],
+            'cache_hits' => $exact['hits'],
+            'cache_misses' => $exact['misses'],
+            'cache_writes' => $exact['writes'],
+            'cache_hit_rate' => $exact['hit_rate'],
+            'semantic_enabled' => $this->cache->hasSemantic(),
+            'semantic_hits' => $semantic['hits'] ?? 0,
+            'semantic_misses' => $semantic['misses'] ?? 0,
+            'semantic_errors' => $semantic['errors'] ?? 0,
+            'semantic_hit_rate' => $semantic['hit_rate'] ?? 0.0,
+        ];
+    }
+
+    /** @return array{indexed: int, skipped: int, chunks: int, model: string, mode: string, message: string} */
+    private function doReindex(): array
+    {
+        $model = $this->config->string('ai_embedding_model', 'text-embedding-3-small');
+        $docs = $this->collectDocuments();
+        // 防护：文档扫描失败（如挂载文件系统瞬时异常）时立即中止，
+        // 否则 pending 为空会把现有索引全部当作"已失效"删光
+        if ($docs === []) {
+            throw new BusinessException(ApiCode::FAILED, '未扫描到任何文档，已中止重建索引（现有索引未被改动，请重试）');
+        }
+        $existing = [];
+        foreach (Db::select('SELECT source, hash FROM ' . $this->table()) as $row) {
+            $existing[$row->source . '|' . $row->hash] = true;
+        }
+
+        $pending = [];
+        foreach ($docs as $source => $content) {
+            foreach ($this->chunk($content) as $chunk) {
+                $hash = md5($chunk['heading'] . "\n" . $chunk['content']);
+                if (isset($existing[$source . '|' . $hash])) {
+                    continue;
+                }
+                $pending[] = ['source' => $source, 'hash' => $hash] + $chunk;
+            }
+        }
+
+        $indexed = 0;
+        $degraded = false;
+        foreach (array_chunk($pending, self::BATCH_SIZE) as $batch) {
+            try {
+                $vectors = $this->embed(array_column($batch, 'content'));
+            } catch (Throwable $e) {
+                // 向量服务不可用：本批切片留空向量，仍入库供关键词检索使用
+                $vectors = [];
+                $degraded = true;
+            }
+            foreach ($batch as $i => $item) {
+                $vector = $vectors[$i] ?? null;
+                Db::table('ai_doc_chunks')->insert([
+                    'source' => $item['source'],
+                    'heading' => $item['heading'],
+                    'content' => $item['content'],
+                    'embedding' => is_array($vector) ? json_encode(array_values($vector)) : '',
+                    'model' => $model,
+                    'hash' => $item['hash'],
+                    'indexed_at' => date('Y-m-d H:i:s'),
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                ++$indexed;
+            }
+        }
+
+        // 删除已不存在或被修改的旧切片
+        $validKeys = [];
+        foreach ($pending as $item) {
+            $validKeys[$item['source'] . '|' . $item['hash']] = true;
+        }
+        foreach ($existing as $key => $_) {
+            if (! isset($validKeys[$key])) {
+                [$source, $hash] = explode('|', $key, 2);
+                Db::table('ai_doc_chunks')->where('source', $source)->where('hash', $hash)->delete();
+            }
+        }
+
+        // 同步全量切片到 Milvus（主检索存储）：全量向量化 → 清空集合 → 逐条 upsert
+        $milvusSynced = false;
+        $milvus = $this->milvusStore();
+        if ($milvus !== null) {
+            try {
+                $rows = Db::select('SELECT source, hash, heading, content FROM ' . $this->table());
+                $pairs = [];
+                foreach (array_chunk($rows, self::BATCH_SIZE) as $batch) {
+                    $vectors = $this->embed(array_column($batch, 'content'));
+                    foreach ($batch as $i => $row) {
+                        if (isset($vectors[$i])) {
+                            $pairs[] = ['row' => $row, 'vector' => $vectors[$i]];
+                        }
+                    }
+                }
+                $milvus->clear();
+                foreach ($pairs as $pair) {
+                    $milvus->upsert(md5($pair['row']->source . '|' . $pair['row']->hash), $pair['vector'], [
+                        'source' => (string) $pair['row']->source,
+                        'heading' => (string) $pair['row']->heading,
+                        'content' => (string) $pair['row']->content,
+                    ]);
+                }
+                $milvusSynced = true;
+            } catch (Throwable $e) {
+                // Milvus 不可用：保留 MySQL 向量兜底，检索端自动回退
+                $milvusSynced = false;
+            }
+        }
+
+        // 索引已变更，清掉两层检索缓存（精确层 + 可选语义层），避免命中过期片段
+        $this->cache->invalidate();
+
+        $mode = $milvusSynced ? 'milvus' : ($degraded ? 'keyword' : 'semantic');
+        $message = $milvusSynced
+            ? '切片已向量化并写入 Milvus，检索走 Milvus 近似检索。'
+            : ($degraded
+                ? '向量服务不可用，已降级为关键词索引；文档检索仍可用，但不支持语义相似度匹配。'
+                : 'Milvus 不可用，检索回退到 MySQL 余弦相似度。');
+
+        return [
+            'indexed' => $indexed,
+            'skipped' => count($pending) - $indexed,
+            'chunks' => (int) Db::table('ai_doc_chunks')->count(),
+            'model' => $model,
+            'mode' => $mode,
+            'message' => $message,
         ];
     }
 
@@ -284,6 +390,56 @@ class AiRagService
         $prefix = (string) Db::connection()->getConfig('prefix');
 
         return $prefix . 'ai_doc_chunks';
+    }
+
+    /**
+     * 懒加载 Milvus 向量库客户端（文档切片主存储）。
+     * 构建失败（Milvus 未启动、维度未知等）返回 null 并缓存结果，后续调用不再重试。
+     */
+    private function milvusStore(): ?MilvusVectorStore
+    {
+        if ($this->milvusResolved) {
+            return $this->milvus;
+        }
+        $this->milvusResolved = true;
+        try {
+            $dimension = $this->resolveDimension();
+            if ($dimension === null) {
+                return null;
+            }
+            $this->milvus = new MilvusVectorStore([
+                'base_uri' => $this->config->string('ai_rag_milvus_base_uri', 'http://milvus:19530'),
+                // relay 要求 token 非空；Milvus 未开启鉴权时服务端忽略该头，回退默认凭据占位
+                'token' => $this->config->string('ai_rag_milvus_token', '') ?: 'root:Milvus',
+                'collection' => $this->config->string('ai_rag_milvus_index_collection', 'hyperf_rag_chunks'),
+                'dimension' => $dimension,
+                // Milvus v2.6 REST v2 的 COSINE distance 直接返回相似度（相同向量=1），
+                // 必须用 identity 原样取分；默认 cosine 按 1-distance 换算会得 0 分
+                'score_mode' => 'identity',
+                // 其余键与 relay v1.10.1 默认值一致：metric_type=COSINE、auto_create=true、timeout=30
+            ]);
+        } catch (Throwable $e) {
+            $this->milvus = null;
+        }
+
+        return $this->milvus;
+    }
+
+    /** 维度解析：显式配置优先，否则按模型名推断；无法推断返回 null（Milvus 检索不启用） */
+    private function resolveDimension(): ?int
+    {
+        $configured = $this->config->int('ai_rag_milvus_dimension', 0);
+        if ($configured > 0) {
+            return $configured;
+        }
+        $model = $this->config->string('ai_embedding_model', 'text-embedding-3-small');
+        foreach (self::MODEL_DIMENSIONS as $needle => $dimension) {
+            if (str_contains($model, $needle)) {
+                return $dimension;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -301,8 +457,9 @@ class AiRagService
         }
         $embedder = RelayFactory::embedder([
             'name' => 'hyperf-admin-rag',
-            'api_key' => $this->config->string('ai_api_key'),
-            'base_uri' => rtrim($this->config->string('ai_base_url'), '/'),
+            // 向量化专用渠道优先，未配置则回落主渠道
+            'api_key' => $this->config->string('ai_embedding_api_key', '') ?: $this->config->string('ai_api_key'),
+            'base_uri' => rtrim($this->config->string('ai_embedding_base_url', '') ?: $this->config->string('ai_base_url'), '/'),
             'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
             // 复用连接池客户端（timeout 60s）
             'client' => $this->http,
@@ -343,9 +500,14 @@ class AiRagService
         foreach ($files as $file) {
             $rel = str_replace(BASE_PATH . '/', '', $file);
             $content = (string) file_get_contents($file);
-            if (trim($content) !== '') {
-                $docs[$rel] = $content;
+            if (trim($content) === '') {
+                continue;
             }
+            // 文件读取损坏（挂载文件系统偶发截断/乱码）时中止重建，保护现有索引不被误清
+            if (! mb_check_encoding($content, 'UTF-8')) {
+                throw new BusinessException(ApiCode::FAILED, sprintf('文档 %s 读取异常（UTF-8 校验失败），已中止重建索引，请重试', $rel));
+            }
+            $docs[$rel] = $content;
         }
 
         return $docs;
@@ -368,7 +530,13 @@ class AiRagService
             }
             $buffer = '';
         };
-        foreach (preg_split('/\R/u', $content) ?: [] as $line) {
+        $lines = preg_split('/\R/u', $content);
+        // 非法 UTF-8（如挂载文件系统返回截断字节）时 preg_split 返回 false：
+        // 必须中止而不是当空文档处理，否则陈旧清理会误删整个索引
+        if ($lines === false) {
+            throw new BusinessException(ApiCode::FAILED, '文档内容读取异常（UTF-8 校验失败），已中止重建索引，请重试');
+        }
+        foreach ($lines as $line) {
             if (preg_match('/^(#{1,6})\s+(.+)$/', trim($line), $m) === 1) {
                 $flush();
                 $heading = trim($m[2]);

@@ -15,6 +15,7 @@ namespace HyperfTest\Cases;
 use App\Exception\BusinessException;
 use App\Service\AiCodegenService;
 use App\Service\AiRagService;
+use App\Service\Rag\RetrievalCacheStack;
 use Hyperf\Context\ApplicationContext;
 use Hyperf\Testing\TestCase;
 use ReflectionClass;
@@ -130,11 +131,11 @@ class AiAdvancedTest extends TestCase
 
     public function testRagCacheFactoryIsBoundAndStatsExposeCache(): void
     {
-        $retriever = ApplicationContext::getContainer()->get(CachedRetriever::class);
-        $this->assertInstanceOf(CachedRetriever::class, $retriever);
+        $stack = ApplicationContext::getContainer()->get(RetrievalCacheStack::class);
+        $this->assertInstanceOf(RetrievalCacheStack::class, $stack);
 
         $stats = $this->rag->stats();
-        foreach (['cache_enabled', 'cache_hits', 'cache_misses', 'cache_writes', 'cache_hit_rate'] as $key) {
+        foreach (['cache_enabled', 'cache_hits', 'cache_misses', 'cache_writes', 'cache_hit_rate', 'semantic_enabled', 'semantic_hits', 'semantic_misses', 'semantic_hit_rate'] as $key) {
             $this->assertArrayHasKey($key, $stats);
         }
     }
@@ -157,6 +158,30 @@ class AiAdvancedTest extends TestCase
         $cached->invalidate('test');
         $cached->retrieve('怎么退货？', ['top_k' => 4]);
         $this->assertSame(2, $calls, '主动失效后应重新检索');
+    }
+
+    public function testRagCacheStackFallsBackToExactWhenSemanticDisabled(): void
+    {
+        $calls = 0;
+        $inner = new ClosureRetriever(static function (string $query, array $options) use (&$calls): array {
+            ++$calls;
+            return [['source' => 'docs/test.md', 'heading' => 'h', 'content' => $query, 'score' => 1.0]];
+        });
+        $exact = new CachedRetriever($inner, new QueryNormalizer(), new ArrayCache(), ['index' => 'test', 'ttl' => 60]);
+        $stack = new RetrievalCacheStack($exact, null);
+
+        $this->assertFalse($stack->hasSemantic());
+        $stack->retrieve('怎么退货', ['top_k' => 4]);
+        $this->assertSame(1, $calls);
+        $stack->retrieve('怎么退货', ['top_k' => 4]);
+        $this->assertSame(1, $calls, '无语义层时直接命中精确缓存');
+
+        $stats = $stack->getStats();
+        $this->assertSame(1, $stats['exact']['hits']);
+        $this->assertNull($stats['semantic']);
+        $stack->invalidate();
+        $stack->retrieve('怎么退货', ['top_k' => 4]);
+        $this->assertSame(2, $calls, 'invalidate 应清掉精确缓存');
     }
 
     private function validSpec(): array
