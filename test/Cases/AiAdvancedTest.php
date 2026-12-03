@@ -18,6 +18,10 @@ use App\Service\AiRagService;
 use Hyperf\Context\ApplicationContext;
 use Hyperf\Testing\TestCase;
 use ReflectionClass;
+use Relay\Retrieval\ArrayCache;
+use Relay\Retrieval\CachedRetriever;
+use Relay\Retrieval\ClosureRetriever;
+use Relay\Retrieval\QueryNormalizer;
 
 /**
  * @internal
@@ -122,6 +126,37 @@ class AiAdvancedTest extends TestCase
     public function testRagKeywordSearchEmptyReturnsEmpty(): void
     {
         $this->assertSame([], $this->rag->keywordSearch(''));
+    }
+
+    public function testRagCacheFactoryIsBoundAndStatsExposeCache(): void
+    {
+        $retriever = ApplicationContext::getContainer()->get(CachedRetriever::class);
+        $this->assertInstanceOf(CachedRetriever::class, $retriever);
+
+        $stats = $this->rag->stats();
+        foreach (['cache_enabled', 'cache_hits', 'cache_misses', 'cache_writes', 'cache_hit_rate'] as $key) {
+            $this->assertArrayHasKey($key, $stats);
+        }
+    }
+
+    public function testRagCacheNormalizationAvoidsDuplicateRetrieval(): void
+    {
+        $calls = 0;
+        $inner = new ClosureRetriever(static function (string $query, array $options) use (&$calls): array {
+            ++$calls;
+            return [['source' => 'docs/test.md', 'heading' => 'h', 'content' => $query, 'score' => 1.0]];
+        });
+        $cached = new CachedRetriever($inner, new QueryNormalizer(), new ArrayCache(), ['index' => 'test', 'ttl' => 60]);
+
+        $first = $cached->retrieve('  怎么退货？ ', ['top_k' => 4]);
+        $second = $cached->retrieve('怎么退货？', ['top_k' => 4]);
+
+        $this->assertSame($first, $second);
+        $this->assertSame(1, $calls, '归一化后相同查询命中缓存，不应重复调用底层检索');
+        $this->assertSame(1, $cached->getStats()['hits']);
+        $cached->invalidate('test');
+        $cached->retrieve('怎么退货？', ['top_k' => 4]);
+        $this->assertSame(2, $calls, '主动失效后应重新检索');
     }
 
     private function validSpec(): array

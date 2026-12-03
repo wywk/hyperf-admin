@@ -90,6 +90,11 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_rag_enabled', '0', Config::TYPE_BOOLEAN, '启用文档向量检索', '开启后文档检索改用 embedding 语义匹配（需模型支持 /embeddings）；关闭时用关键词匹配', 90],
         ['ai', 'ai_embedding_model', 'text-embedding-3-small', Config::TYPE_STRING, '向量模型', '用于文档与问题向量化的模型（OpenAI 兼容 /embeddings 接口）', 100],
         ['ai', 'ai_rag_top_k', '4', Config::TYPE_NUMBER, '检索片段数', '语义检索返回的最相关片段数量（1-10）', 110],
+        // relay v1.7 检索缓存：归一化查询后缓存检索结果，近似重复提问不再重复调用向量/知识库
+        ['ai', 'ai_rag_cache_enabled', '1', Config::TYPE_BOOLEAN, '启用检索缓存', '开启后相同/近似提问复用检索结果；重建索引时自动清理缓存', 111],
+        ['ai', 'ai_rag_cache_ttl', '300', Config::TYPE_NUMBER, '检索缓存 TTL', '检索结果缓存秒数，默认 300；0 表示不过期', 112],
+        ['ai', 'ai_rag_cache_store', 'hyperf', Config::TYPE_STRING, '检索缓存后端', 'hyperf（跟随缓存配置，多 worker 共享）/ array（进程内）/ redis / JSON 配置数组', 113],
+        ['ai', 'ai_rag_cache_synonyms', '{}', Config::TYPE_STRING, '检索缓存同义词', 'JSON 对象，如 {"怎么装":"如何安装"}；只影响缓存键，不改变实际检索词', 114],
         ['ai', 'ai_codegen_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 生成代码', '开启后助手可把自然语言需求转成 CRUD 模块；生成仍需用户预览确认且需 gen.create 权限', 120],
         // relay 网关：开启后纯文本对话走 relay（重试 + 降级 + 结构化日志 + token 统计）；工具调用/代码生成/RAG 不受影响
         ['ai', 'ai_gateway_enabled', '0', Config::TYPE_BOOLEAN, '启用 relay 对话网关', '开启后纯文本对话经 relay 客户端发送，自动重试、支持备用模型降级并记录 token 用量', 125],

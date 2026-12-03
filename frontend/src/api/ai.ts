@@ -80,6 +80,11 @@ export interface RagStats {
   last_indexed_at: string
   model: string
   mode: 'semantic' | 'keyword'
+  cache_enabled: boolean
+  cache_hits: number
+  cache_misses: number
+  cache_writes: number
+  cache_hit_rate: number
 }
 
 export interface RagReindexResult {

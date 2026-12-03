@@ -17,6 +17,7 @@ use App\Exception\BusinessException;
 use GuzzleHttp\Client;
 use Hyperf\DbConnection\Db;
 use Hyperf\Guzzle\ClientFactory;
+use Relay\Retrieval\CachedRetriever;
 use Throwable;
 
 /**
@@ -39,6 +40,7 @@ class AiRagService
 
     public function __construct(
         protected ConfigService $config,
+        protected CachedRetriever $cache,
         ClientFactory $clientFactory
     ) {
         $this->http = $clientFactory->create(['timeout' => 60]);
@@ -120,6 +122,9 @@ class AiRagService
             }
         }
 
+        // 索引已变更，清掉旧的检索缓存，避免命中过期片段（TTL 兜底跨 worker 失效）
+        $this->cache->invalidate('ai-rag');
+
         return [
             'indexed' => $indexed,
             'skipped' => count($pending) - $indexed,
@@ -133,7 +138,8 @@ class AiRagService
     }
 
     /**
-     * 语义检索：返回最相关的 N 个片段（含来源）。
+     * 语义检索：经 relay 检索缓存装饰器（归一化 + 缓存）后返回最相关的 N 个片段。
+     * 缓存禁用时直接走底层检索。
      *
      * @return array<int, array{source: string, heading: string, content: string, score: float}>
      */
@@ -143,6 +149,20 @@ class AiRagService
             return [];
         }
         $topK = max(1, min(10, $this->config->int('ai_rag_top_k', 4)));
+        if (! $this->config->bool('ai_rag_cache_enabled', true)) {
+            return $this->rawSearch($keyword, $topK);
+        }
+
+        return $this->cache->retrieve($keyword, ['top_k' => $topK]);
+    }
+
+    /**
+     * 底层检索实现（供缓存装饰器回调；不要直接对外调用，避免绕过缓存）。
+     *
+     * @return array<int, array{source: string, heading: string, content: string, score: float}>
+     */
+    public function rawSearch(string $keyword, int $topK): array
+    {
         try {
             $vectors = $this->embed([$keyword]);
             $queryVector = $vectors[0] ?? null;
@@ -241,12 +261,19 @@ class AiRagService
             // 表尚未迁移时优雅降级，不阻断前端
         }
 
+        $cache = $this->cache->getStats();
+
         return [
             'enabled' => $this->isEnabled(),
             'chunks' => $chunks,
             'last_indexed_at' => $lastAt,
             'model' => $this->config->string('ai_embedding_model', 'text-embedding-3-small'),
             'mode' => $chunks > 0 && $emptyVec === $chunks ? 'keyword' : 'semantic',
+            'cache_enabled' => $this->config->bool('ai_rag_cache_enabled', true),
+            'cache_hits' => $cache['hits'],
+            'cache_misses' => $cache['misses'],
+            'cache_writes' => $cache['writes'],
+            'cache_hit_rate' => $cache['hit_rate'],
         ];
     }
 
