@@ -5,6 +5,7 @@ name: Backfill Releases
 # 触发：手动 workflow_dispatch；本文件被推送时自动跑一次；打新 tag 后可轻推本文件来同步最新版本正文（脚本幂等）。
 # 2026-12-02: 触发同步 v1.10.0 Release 正文。
 # 2026-12-03: 触发同步 v1.11.0 Release 正文。
+# 2026-12-03: 触发同步 v1.12.0 Release 正文。
 
 on:
   workflow_dispatch:
