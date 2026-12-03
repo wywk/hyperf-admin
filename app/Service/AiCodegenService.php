@@ -63,8 +63,13 @@ class AiCodegenService
             throw new BusinessException(ApiCode::FAILED, 'AI 生成代码未启用，请在「系统配置 → AI 助手」中开启并填写 API Key');
         }
 
+        // 注意：relay 结构化输出默认 strict: true，OpenAI 严格模式要求
+        // 每个 object 显式 additionalProperties: false，且所有 properties
+        // 都必须列入 required（可选字段靠模型填空值，normalize() 会兜底），
+        // 否则渠道直接返回 400 "dynamic properties cannot be silently removed"。
         $schema = [
             'type' => 'object',
+            'additionalProperties' => false,
             'properties' => [
                 'module' => ['type' => 'string', 'description' => '小写字母开头的模块标识，如 mall_goods'],
                 'title' => ['type' => 'string', 'description' => '菜单/页面中文名称，如 商品管理'],
@@ -74,20 +79,21 @@ class AiCodegenService
                     'description' => '业务字段列表（不含 id/时间字段）',
                     'items' => [
                         'type' => 'object',
+                        'additionalProperties' => false,
                         'properties' => [
                             'name' => ['type' => 'string', 'description' => '数据库列名，小写字母/数字/下划线'],
                             'label' => ['type' => 'string', 'description' => '中文标题'],
                             'form_type' => ['type' => 'string', 'enum' => self::FORM_TYPES, 'description' => '表单控件类型'],
                             'required' => ['type' => 'boolean'],
-                            'list' => ['type' => 'boolean', 'description' => '是否在列表展示'],
-                            'search' => ['type' => 'boolean', 'description' => '是否作为搜索条件'],
+                            'list' => ['type' => 'boolean'],
+                            'search' => ['type' => 'boolean'],
                             'options' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'select/radio/checkbox 的选项，支持「值=标签」'],
                         ],
-                        'required' => ['name', 'label', 'form_type'],
+                        'required' => ['name', 'label', 'form_type', 'required', 'list', 'search', 'options'],
                     ],
                 ],
             ],
-            'required' => ['module', 'title', 'fields'],
+            'required' => ['module', 'title', 'description', 'fields'],
         ];
 
         $messages = [
