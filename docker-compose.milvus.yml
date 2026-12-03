@@ -1,0 +1,64 @@
+# Milvus 向量数据库（Standalone 单容器：内嵌 etcd + 本地存储）
+#
+# 用途：relay v1.9+ 的 MilvusVectorStore / 语义缓存走 19530 的 REST API v2（HTTP），
+# 不需要任何 SDK；hyperf 容器通过服务名 milvus:19530 访问。
+#
+# 说明：官方三容器 compose（etcd + MinIO + milvus）中 MinIO 镜像本地拉取受限，
+# 改用官方同样支持的单容器模式——内嵌 etcd（embedEtcd.yaml）+ 本地文件存储，
+# 只需一个 milvus 镜像，开发环境更省资源。
+#
+# 使用方式（在本文件所在目录执行）：
+#   docker compose -f docker-compose.milvus.yml up -d        # 启动
+#   docker compose -f docker-compose.milvus.yml ps           # 状态为 Up (healthy) 即正常
+#   docker compose -f docker-compose.milvus.yml logs -f milvus
+#   docker compose -f docker-compose.milvus.yml down         # 停止（数据保留在 storage/milvus/）
+#   docker compose -f docker-compose.milvus.yml down -v      # 连数据一起删（不可恢复）
+#
+# 验证：
+#   curl -s http://127.0.0.1:9091/healthz                    # 返回 OK
+#   curl -s -X POST http://127.0.0.1:19530/v2/vectordb/collections/list \
+#     -H 'Content-Type: application/json' -d '{}'            # {"code":0,...} 即通
+#
+# 数据落盘 storage/milvus/（已加入 .gitignore）。
+
+name: hyperf-milvus
+
+services:
+  # 服务名即 DNS 名：hyperf 容器内用 milvus:19530 访问
+  milvus:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.6.9
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      # 内嵌 etcd 需要放宽 seccomp 限制
+      - seccomp:unconfined
+    environment:
+      # 显式声明单机模式：内嵌 etcd 只允许在 standalone 下使用
+      DEPLOY_MODE: STANDALONE
+      # 内嵌 etcd：不依赖外部 etcd 容器
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      # v2.6.x 镜像不再自带该文件，用 docker/milvus/embedEtcd.yaml 挂载进去
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      # 本地文件存储：不依赖 MinIO
+      COMMON_STORAGETYPE: "local"
+    volumes:
+      - ./storage/milvus/data:/var/lib/milvus
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    networks:
+      - dnmp
+    restart: unless-stopped
+
+networks:
+  dnmp:
+    external: true
+    name: dnmp_default
