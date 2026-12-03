@@ -320,12 +320,15 @@ class AiRagService
         if ($docs === []) {
             throw new BusinessException(ApiCode::FAILED, '未扫描到任何文档，已中止重建索引（现有索引未被改动，请重试）');
         }
+        // existing 键 => 向量是否为空（渠道故障期间入库的切片没有向量）
         $existing = [];
-        foreach (Db::select('SELECT source, hash FROM ' . $this->table()) as $row) {
-            $existing[$row->source . '|' . $row->hash] = true;
+        foreach (Db::select("SELECT source, hash, embedding = '' AS empty_vec FROM " . $this->table()) as $row) {
+            $existing[$row->source . '|' . $row->hash] = (int) $row->empty_vec === 1;
         }
 
         $pending = [];
+        // 需要向量回填的存量切片（内容没变但向量是空的）：先删旧行再重插，避免重复
+        $resync = [];
         // 有效切片键必须覆盖当前全量切片（含未变化的存量切片），
         // 而不是仅本轮新增：否则内容无变化时 pending 为空 → validKeys 为空
         // → 存量切片全部被下面的清理步骤当作"已失效"删光（切片数反复变 0 的根因）
@@ -333,12 +336,23 @@ class AiRagService
         foreach ($docs as $source => $content) {
             foreach ($this->chunk($content) as $chunk) {
                 $hash = md5($chunk['heading'] . "\n" . $chunk['content']);
-                $validKeys[$source . '|' . $hash] = true;
-                if (isset($existing[$source . '|' . $hash])) {
+                $key = $source . '|' . $hash;
+                $validKeys[$key] = true;
+                $emptyVec = $existing[$key] ?? null;
+                if ($emptyVec === false) {
+                    // 已存在且向量完好：跳过
                     continue;
+                }
+                if ($emptyVec === true) {
+                    // 已存在但向量缺失：重新向量化回填
+                    $resync[] = $key;
                 }
                 $pending[] = ['source' => $source, 'hash' => $hash] + $chunk;
             }
+        }
+        foreach ($resync as $key) {
+            [$source, $hash] = explode('|', $key, 2);
+            Db::table('ai_doc_chunks')->where('source', $source)->where('hash', $hash)->delete();
         }
 
         $indexed = 0;
