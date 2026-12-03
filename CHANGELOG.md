@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-03
+
+### Changed
+
+- Upgraded `relay-php/relay` to v1.10.0. RAG vectorization now uses relay's `OpenAICompatibleEmbedder` (`RelayFactory::embedder()`) instead of a hand-written Guzzle call: typed provider exceptions (401/429/5xx mapped like the chat channels), responses reordered by upstream `index` automatically, empty batches skip the HTTP call entirely, and the shared pooled Guzzle client is reused. Added an optional `ai_embedding_dimensions` config for models that support output dimension reduction (text-embedding-3, bge-m3).
+
 ## [1.11.0] - 2026-12-03
 
 ### Added
