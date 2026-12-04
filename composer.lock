@@ -5203,16 +5203,16 @@
         },
         {
             "name": "relay-php/relay",
-            "version": "v1.13.0",
+            "version": "v1.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/wywk/relay-php.git",
-                "reference": "6dc5b2d40d29c71797b636f1aa61d7b9a6e79a60"
+                "reference": "c4b2d383c239d589f2d661a1c1c95f0aa0af484a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/wywk/relay-php/zipball/6dc5b2d40d29c71797b636f1aa61d7b9a6e79a60",
-                "reference": "6dc5b2d40d29c71797b636f1aa61d7b9a6e79a60",
+                "url": "https://api.github.com/repos/wywk/relay-php/zipball/c4b2d383c239d589f2d661a1c1c95f0aa0af484a",
+                "reference": "c4b2d383c239d589f2d661a1c1c95f0aa0af484a",
                 "shasum": ""
             },
             "require": {
@@ -5269,9 +5269,9 @@
             ],
             "support": {
                 "issues": "https://github.com/wywk/relay-php/issues",
-                "source": "https://github.com/wywk/relay-php/tree/v1.13.0"
+                "source": "https://github.com/wywk/relay-php/tree/v1.17.0"
             },
-            "time": "2026-12-04T03:21:45+00:00"
+            "time": "2026-12-04T08:51:35+00:00"
         },
         {
             "name": "swow/psr7-plus",

@@ -107,6 +107,12 @@ class ConfigSeeder extends Seeder
         ['ai', 'ai_rag_milvus_collection', 'relay_rag_semantic_cache', Config::TYPE_STRING, 'Milvus Collection', '语义缓存使用的集合名；不同集合可隔离多套环境', 120],
         ['ai', 'ai_rag_milvus_index_collection', 'hyperf_rag_chunks', Config::TYPE_STRING, '文档索引集合', '文档切片向量在 Milvus 中的集合名（主检索存储）', 122],
         ['ai', 'ai_rag_milvus_dimension', '0', Config::TYPE_NUMBER, 'Milvus 向量维度', '0 表示按向量模型自动推断（text-embedding-3-small=1536、bge-m3=1024 等）；换模型后需重建集合', 121],
+        // relay v1.15 重排序：over-fetch 后用 /rerank 端点精排，提升喂给模型的切片精度；失败自动降级原排序
+        ['ai', 'ai_rag_rerank_enabled', '0', Config::TYPE_BOOLEAN, '启用检索重排序', '开启后检索候选会先过度召回再经 rerank 模型精排；依赖 Cohere 兼容 /rerank 端点（如硅基流动），失败自动降级', 123],
+        ['ai', 'ai_rag_rerank_base_url', '', Config::TYPE_STRING, '重排序渠道地址', 'Cohere 兼容 /rerank 端点的 Base URL；留空回落向量渠道再回落主渠道', 124],
+        ['ai', 'ai_rag_rerank_api_key', '', Config::TYPE_STRING, '重排序渠道密钥', '重排序端点的 API Key；留空回落向量渠道再回落主渠道', 125],
+        ['ai', 'ai_rag_rerank_model', 'BAAI/bge-reranker-v2-m3', Config::TYPE_STRING, '重排序模型', '如硅基流动 BAAI/bge-reranker-v2-m3、Cohere rerank-v3.5', 126],
+        ['ai', 'ai_rag_rerank_over_fetch', '4', Config::TYPE_NUMBER, '重排序过度召回倍数', '先召回 top_k × N 个候选再精排取 top_k；0/1 表示不过度召回，建议 4', 127],
         ['ai', 'ai_codegen_enabled', '0', Config::TYPE_BOOLEAN, '启用 AI 生成代码', '开启后助手可把自然语言需求转成 CRUD 模块；生成仍需用户预览确认且需 gen.create 权限', 120],
         // relay 网关：开启后纯文本对话走 relay（重试 + 降级 + 结构化日志 + token 统计）；工具调用/代码生成/RAG 不受影响
         ['ai', 'ai_gateway_enabled', '0', Config::TYPE_BOOLEAN, '启用 relay 对话网关', '开启后纯文本对话经 relay 客户端发送，自动重试、支持备用模型降级并记录 token 用量', 125],

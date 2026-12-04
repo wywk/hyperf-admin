@@ -278,6 +278,14 @@ class AiRagService
             'semantic_misses' => $semantic['misses'] ?? 0,
             'semantic_errors' => $semantic['errors'] ?? 0,
             'semantic_hit_rate' => $semantic['hit_rate'] ?? 0.0,
+            // relay v1.15 重排序状态（RagRetrieverFactory 构建失败时自动关闭）。
+            // 渠道可用性：rerank key 留空时回落向量渠道/主渠道（base_url 同样逐级回落，
+            // 主渠道 base_url 是 AI 启用的必要条件，所以只需校验 key 链有值即可）
+            'rerank_enabled' => $this->config->bool('ai_rag_rerank_enabled', false)
+                && ($this->config->string('ai_rag_rerank_api_key', '') !== ''
+                    || $this->config->string('ai_embedding_api_key', '') !== ''
+                    || $this->config->string('ai_api_key', '') !== ''),
+            'rerank_model' => $this->config->string('ai_rag_rerank_model', 'BAAI/bge-reranker-v2-m3'),
         ];
     }
 

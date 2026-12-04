@@ -14,20 +14,26 @@ namespace App\Factory;
 
 use App\Service\AiRagService;
 use App\Service\ConfigService;
+use App\Service\Rag\RerankStageRetriever;
 use App\Service\Rag\RetrievalCacheStack;
+use Closure;
+use Hyperf\Contract\StdoutLoggerInterface;
 use Hyperf\Guzzle\ClientFactory;
 use Psr\Container\ContainerInterface;
 use Relay\RelayFactory;
 use Relay\Retrieval\CachedRetriever;
+use Relay\Retrieval\CohereReranker;
 use Relay\Retrieval\SemanticCachedRetriever;
 use Throwable;
 
 /**
- * RAG 检索缓存栈工厂（relay v1.7 精确缓存 + v1.9 语义缓存）。
+ * RAG 检索缓存栈工厂（relay v1.7 精确缓存 + v1.9 语义缓存 + v1.15 重排序）。
  *
  * - 精确层：QueryNormalizer 归一化 + CachedRetriever，store 默认 'hyperf' 跨 worker 共享
  * - 语义层（可选）：SemanticCachedRetriever + Milvus 向量库，相近问法复用检索结果；
  *   Milvus / 向量模型不可用时构建失败自动降级为仅精确层，不影响主流程
+ * - 重排序层（可选）：RerankStageRetriever + /rerank 端点，over-fetch 后精排；
+ *   位于缓存内层——缓存命中免 rerank 计费调用，失败自动降级原排序
  * - inner 延迟从容器取 AiRagService，避免与注入缓存栈的服务形成循环依赖
  */
 class RagRetrieverFactory
@@ -43,7 +49,8 @@ class RagRetrieverFactory
 
     public function __construct(
         protected ConfigService $config,
-        protected ClientFactory $clientFactory
+        protected ClientFactory $clientFactory,
+        protected StdoutLoggerInterface $logger
     ) {
     }
 
@@ -73,17 +80,74 @@ class RagRetrieverFactory
         // 同义词表：JSON 对象，键和值会被 QueryNormalizer 自动归一化
         $synonyms = json_decode($this->config->string('ai_rag_cache_synonyms', '{}'), true);
 
-        return RelayFactory::cachedRetriever([
-            'inner' => static function (string $query, array $options) use ($container): array {
-                $topK = max(1, min(10, (int) ($options['top_k'] ?? 4)));
+        // inner：统一 (query, options) 签名；rerank 启用时内部包一层重排序
+        // （over-fetch + 精排 + 失败降级原排序），缓存命中免 rerank 计费调用
+        $inner = $this->buildRerankStage($container);
 
-                return $container->get(AiRagService::class)->rawSearch($query, $topK);
-            },
+        return RelayFactory::cachedRetriever([
+            'inner' => $inner,
             'store' => $store,
             'index' => 'ai-rag',
             'ttl' => $this->config->int('ai_rag_cache_ttl', 300),
             'normalizer' => is_array($synonyms) ? ['synonyms' => $synonyms] : [],
         ]);
+    }
+
+    /**
+     * 构建精确层的 inner（(query, options): rows 签名）。未启用重排序时直接透传
+     * rawSearch；启用时经 RerankStageRetriever（Cohere 兼容 /rerank 端点，默认硅基
+     * 流动 bge-reranker）。配置/构建失败一律降级为无重排序，不影响检索主流程。
+     */
+    private function buildRerankStage(ContainerInterface $container): Closure
+    {
+        $rawSearch = static function (string $query, array $options) use ($container): array {
+            $topK = max(1, min(10, (int) ($options['top_k'] ?? 4)));
+
+            return $container->get(AiRagService::class)->rawSearch($query, $topK);
+        };
+
+        if (! $this->config->bool('ai_rag_rerank_enabled', false)) {
+            return $rawSearch;
+        }
+
+        // rerank 渠道：默认回落向量渠道（通常同一供应商），再回落主渠道
+        $apiKey = $this->config->string('ai_rag_rerank_api_key', '')
+            ?: $this->config->string('ai_embedding_api_key', '')
+            ?: $this->config->string('ai_api_key');
+        $baseUri = rtrim($this->config->string('ai_rag_rerank_base_url', '')
+            ?: $this->config->string('ai_embedding_base_url', '')
+            ?: $this->config->string('ai_base_url'), '/');
+        $model = $this->config->string('ai_rag_rerank_model', 'BAAI/bge-reranker-v2-m3');
+
+        if ($apiKey === '' || $baseUri === '') {
+            return $rawSearch;
+        }
+
+        try {
+            $reranker = new CohereReranker(
+                'hyperf-admin-rerank',
+                $apiKey,
+                $baseUri,
+                $model,
+                // 复用连接池客户端（timeout 30s）
+                $this->clientFactory->create(['timeout' => 30])
+            );
+
+            $stage = new RerankStageRetriever(
+                // RerankStageRetriever 约定 inner 为 (query, int topK) 签名
+                static fn (string $query, int $topK): array => $container->get(AiRagService::class)->rawSearch($query, $topK),
+                $reranker,
+                $this->config->int('ai_rag_rerank_over_fetch', 4),
+                function (Throwable $e): void {
+                    // 降级告警：只记日志，不中断检索
+                    $this->logger->warning('rag rerank 降级为原排序: ' . $e->getMessage());
+                },
+            );
+
+            return static fn (string $query, array $options): array => $stage->retrieve($query, $options);
+        } catch (Throwable) {
+            return $rawSearch;
+        }
     }
 
     private function buildSemanticCache(ContainerInterface $container, CachedRetriever $inner): ?SemanticCachedRetriever

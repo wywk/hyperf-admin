@@ -92,6 +92,8 @@ export interface RagStats {
   semantic_misses: number
   semantic_errors: number
   semantic_hit_rate: number
+  rerank_enabled: boolean
+  rerank_model: string
 }
 
 export interface RagReindexResult {

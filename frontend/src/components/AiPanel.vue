@@ -574,6 +574,7 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
           <div><span>最近索引</span><strong>{{ kbStats.last_indexed_at || '从未' }}</strong></div>
           <div><span>检索缓存</span><strong>{{ kbStats.cache_enabled ? `${kbStats.cache_hits} 命中 / ${kbStats.cache_misses} 未命中（${(kbStats.cache_hit_rate * 100).toFixed(0)}%）` : '未启用' }}</strong></div>
           <div v-if="kbStats.semantic_enabled"><span>语义缓存</span><strong>{{ `${kbStats.semantic_hits} 命中 / ${kbStats.semantic_misses} 未命中（${(kbStats.semantic_hit_rate * 100).toFixed(0)}%）` }}<span v-if="kbStats.semantic_errors" style="color:#e6a23c"> · 异常 {{ kbStats.semantic_errors }}</span></strong></div>
+          <div><span>重排序</span><strong :style="kbStats.rerank_enabled ? '' : 'color:#909399'">{{ kbStats.rerank_enabled ? `已启用 · ${kbStats.rerank_model}` : '未启用' }}</strong></div>
         </div>
         <el-button type="primary" :loading="kbLoading" @click="reindex">重建索引</el-button>
         <p class="kb-hint">索引项目 Markdown 文档，让助手能基于文档内容精准回答。内容未变化的切片会自动跳过。当前 API 渠道不支持向量模型时会自动降级为关键词检索。</p>
