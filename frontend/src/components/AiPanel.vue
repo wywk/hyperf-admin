@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
-import { ChatDotRound, Close, MagicStick, Monitor, Promotion, Document, Plus, Delete, EditPen } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ChatDotRound, Close, MagicStick, Monitor, Promotion, Document, Plus, Delete, EditPen, Clock, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from '@/plugins/element'
 import {
   aiBootstrap, aiChat, aiCodegenApply, aiCodegenParse, aiCodegenPreview,
@@ -31,6 +31,23 @@ const scrollRef = ref<HTMLElement>()
 const sessions = ref<ChatSession[]>([])
 const activeSessionId = ref<number | null>(null)
 const sessionLoading = ref(false)
+
+/** 当前会话标题（用于 header 的会话按钮，超长自动省略） */
+const activeTitle = computed(() => sessions.value.find((s) => s.id === activeSessionId.value)?.title || '新对话')
+
+/** header 会话下拉菜单命令分发 */
+function onSessionCommand(command: string): void {
+  if (command === 'new') {
+    void newSession()
+  } else if (command === 'rename') {
+    void renameSession()
+  } else if (command === 'delete') {
+    void removeSession()
+  } else {
+    const id = Number(command)
+    if (id && id !== activeSessionId.value) void openSession(id)
+  }
+}
 
 /** 把后端存储消息转为气泡消息结构。 */
 function toBubble(m: StoredMessage): ChatMessage & { tools?: string[]; sources?: ChatSource[] } {
@@ -393,7 +410,7 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
     <div class="ai-header">
       <div class="ai-title">
         <el-icon class="ai-avatar"><ChatDotRound /></el-icon>
-        <div>
+        <div class="ai-heading">
           <div class="ai-name">AI 助手 <span v-if="model" class="ai-model">{{ model }}</span></div>
           <div class="ai-status">
             <span class="dot" /> {{ enabled ? '在线' : '未启用' }}
@@ -401,7 +418,41 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
           </div>
         </div>
       </div>
-      <el-button v-if="!embedded" text :icon="Close" @click="emit('close')" />
+      <div class="ai-header-actions">
+        <el-dropdown trigger="click" @command="onSessionCommand" :disabled="!enabled">
+          <button class="session-chip" :title="activeTitle" :disabled="sessionLoading">
+            <el-icon><Clock /></el-icon>
+            <span class="session-chip-title">{{ activeTitle }}</span>
+            <el-icon class="session-chip-arrow"><ArrowDown /></el-icon>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="new">
+                <el-icon><Plus /></el-icon> 新建会话
+              </el-dropdown-item>
+              <el-dropdown-item command="rename" :disabled="!activeSessionId">
+                <el-icon><EditPen /></el-icon> 重命名当前
+              </el-dropdown-item>
+              <el-dropdown-item command="delete" :disabled="!activeSessionId" divided>
+                <el-icon><Delete /></el-icon> 删除当前
+              </el-dropdown-item>
+              <el-dropdown-item v-if="sessions.length > 1" divided disabled>
+                切换会话
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-for="s in sessions"
+                :key="s.id"
+                :command="String(s.id)"
+                :disabled="s.id === activeSessionId"
+              >
+                <el-icon><Document /></el-icon>
+                <span class="session-option-title">{{ s.title }}</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button v-if="!embedded" text :icon="Close" @click="emit('close')" />
+      </div>
     </div>
 
     <div class="ai-tabs">
@@ -418,27 +469,6 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
         <span>请到「系统配置 → AI 分组」填写 API Key / Base URL / 模型后即可使用。</span>
       </div>
       <template v-else>
-        <div class="session-bar">
-          <el-select
-            :model-value="activeSessionId ?? undefined"
-            placeholder="选择会话"
-            size="small"
-            class="session-select"
-            :loading="sessionLoading"
-            @change="(id: number) => openSession(id)"
-          >
-            <el-option v-for="s in sessions" :key="s.id" :label="s.title" :value="s.id" />
-          </el-select>
-          <el-tooltip content="新建会话" placement="top">
-            <el-button size="small" :icon="Plus" :disabled="sessionLoading" @click="newSession" />
-          </el-tooltip>
-          <el-tooltip content="重命名" placement="top">
-            <el-button size="small" :icon="EditPen" :disabled="!activeSessionId || sessionLoading" @click="renameSession" />
-          </el-tooltip>
-          <el-tooltip content="删除会话" placement="top">
-            <el-button size="small" :icon="Delete" :disabled="!activeSessionId || sessionLoading" @click="removeSession" />
-          </el-tooltip>
-        </div>
         <div ref="scrollRef" class="ai-messages">
           <div v-for="(msg, index) in messages" :key="index" class="ai-msg" :class="msg.role">
             <div class="bubble">
@@ -573,14 +603,22 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 <style scoped>
 .ai-panel { display: flex; flex-direction: column; height: 100%; background: var(--app-bg-card, var(--app-card, #fff)); color: var(--app-text); }
 .ai-panel.embedded { height: 100%; }
-.ai-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 12px; border-bottom: 1px solid var(--app-border); }
-.ai-title { display: flex; align-items: center; gap: 12px; }
-.ai-avatar { font-size: 24px; color: #6366f1; }
+.ai-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--app-border); }
+.ai-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ai-heading { min-width: 0; }
+.ai-avatar { font-size: 24px; color: #6366f1; flex-shrink: 0; }
 .ai-name { font-weight: 600; }
 .ai-model { font-size: 11px; color: var(--app-muted); font-weight: 400; margin-left: 4px; }
-.ai-status { font-size: 11px; color: var(--app-muted); margin-top: 2px; }
+.ai-status { font-size: 11px; color: var(--app-muted); margin-top: 2px; white-space: nowrap; }
 .ai-status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; margin-right: 4px; }
 .ai-gateway-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-size: 10px; line-height: 15px; }
+.ai-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.session-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 132px; height: 28px; padding: 0 8px; border: 1px solid var(--app-border); border-radius: 14px; background: var(--app-bg-card, var(--app-card, #fff)); color: var(--app-muted); font-size: 11px; cursor: pointer; }
+.session-chip:hover:not(:disabled) { border-color: #6366f1; color: #6366f1; }
+.session-chip:disabled { opacity: 0.6; cursor: not-allowed; }
+.session-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-chip-arrow { font-size: 10px; }
+.session-option-title { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .ai-tabs { display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--app-border); }
 .ai-tabs button { padding: 8px 14px; border: none; background: transparent; cursor: pointer; color: var(--app-muted); font-size: 13px; border-bottom: 2px solid transparent; }
 .ai-tabs button.active { color: #6366f1; border-bottom-color: #6366f1; font-weight: 600; }
@@ -589,9 +627,6 @@ function switchTab(next: 'chat' | 'codegen' | 'kb'): void {
 .ai-disabled .el-icon { font-size: 40px; color: #6366f1; }
 .ai-disabled p { font-size: 15px; font-weight: 600; color: var(--app-text); margin: 0; }
 .ai-disabled span { font-size: 12px; line-height: 1.6; }
-.session-bar { display: flex; align-items: center; gap: 6px; padding: 10px 18px 0; }
-.session-select { flex: 1; min-width: 0; }
-.session-bar .el-button { padding: 6px; margin: 0; }
 .ai-messages { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .ai-msg { display: flex; }
 .ai-msg.user { justify-content: flex-end; }
