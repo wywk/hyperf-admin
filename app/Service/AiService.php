@@ -14,6 +14,8 @@ namespace App\Service;
 
 use App\Common\ApiCode;
 use App\Exception\BusinessException;
+use Relay\DTO\AgentResult;
+use Relay\DTO\Message;
 use Throwable;
 
 /**
@@ -21,8 +23,8 @@ use Throwable;
  *
  * 设计要点：
  * - 密钥只在服务端读取配置中心，绝不下发前端
- * - 支持只读内置工具（relay v1.1 function calling）：系统统计 / 配置摘要 / 文档检索，绝不执行写操作
- * - 工具结果回填后让模型再总结一轮，最多两轮，避免无限调用
+ * - 支持只读内置工具（relay v1.12 AgentRunner）：系统统计 / 配置摘要 / 文档检索，绝不执行写操作
+ * - 工具循环交给 AgentRunner：max_turns=3 + max_repeats=2 双护栏，避免模型重复调用烧 token
  * - 未启用或缺少凭据时直接给出明确提示，不发起外部请求
  */
 class AiService
@@ -109,55 +111,77 @@ class AiService
             ];
         }
 
-        $tools = $this->toolDefinitions();
+        // relay v1.12 AgentRunner：工具循环交给框架，自带 max_turns + max_repeats
+        // 双护栏（重复调用同一工具会被拦下，不再无限烧 token），每轮继承网关的
+        // 重试 / 降级 / 熔断 / 钩子。业务工具仍由本服务注册，sources 用闭包收集。
         $toolsUsed = [];
         $sources = [];
-        $round = 0;
-        $maxRounds = 3;
 
-        while ($round++ < $maxRounds) {
-            // 最后一轮不再提供工具：强制模型基于已收集的工具结果给出最终回答，
-            // 避免模型连续调用工具耗尽轮次后只留下"超出限制"的兜底文案
-            $result = $this->gateway->chatWithTools($payloadMessages, $round === $maxRounds ? [] : $tools);
-            $toolCalls = $result['tool_calls'] ?? [];
-            if ($toolCalls === []) {
-                return [
-                    'content' => trim($result['content']),
-                    'tools_used' => $toolsUsed,
-                    'model' => $result['model'],
-                    'sources' => $sources,
-                    'provider' => $result['provider'] ?? null,
-                    'usage' => $result['usage'] ?? null,
-                ];
-            }
+        $runner = $this->gateway->agentRunner([
+            'system' => $systemPrompt,
+            'max_turns' => 3,
+            'max_repeats' => 2,
+        ]);
 
-            // 把 assistant 的工具调用原样加入上下文，再逐条回填工具结果
-            $payloadMessages[] = [
-                'role' => 'assistant',
-                'content' => $result['content'],
-                'tool_calls' => array_map(static fn (array $call): array => [
-                    'id' => $call['id'],
-                    'type' => 'function',
-                    'function' => ['name' => $call['name'], 'arguments' => $call['arguments']],
-                ], $toolCalls),
-            ];
-            foreach ($toolCalls as $call) {
-                $name = (string) ($call['name'] ?? '');
-                $arguments = $this->decodeArguments((string) ($call['arguments'] ?? '{}'));
-                $toolResult = $this->runTool($name, $arguments);
-                $toolsUsed[] = $name;
-                if ($name === 'docs_search' && isset($toolResult['sources']) && is_array($toolResult['sources'])) {
-                    $sources = $toolResult['sources'];
+        foreach ($this->toolDefinitions() as $definition) {
+            $name = (string) $definition['name'];
+            $runner->register(
+                $this->gateway->makeTool($definition),
+                function (array $arguments) use ($name, &$toolsUsed, &$sources): string {
+                    $toolsUsed[] = $name;
+                    $toolResult = $this->runTool($name, $arguments);
+                    if ($name === 'docs_search' && isset($toolResult['sources']) && is_array($toolResult['sources'])) {
+                        $sources = $toolResult['sources'];
+                    }
+                    return mb_substr(
+                        (string) json_encode($toolResult['hits'] ?? $toolResult, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        0,
+                        6000
+                    );
                 }
-                $payloadMessages[] = [
-                    'role' => 'tool',
-                    'tool_call_id' => (string) ($call['id'] ?? ''),
-                    'content' => mb_substr((string) json_encode($toolResult['hits'] ?? $toolResult, JSON_UNESCAPED_UNICODE), 0, 6000),
-                ];
-            }
+            );
         }
 
-        return ['content' => '抱歉，工具调用次数超出限制，请换个问法重试。', 'tools_used' => $toolsUsed, 'model' => $this->config->string('ai_model', ''), 'sources' => $sources];
+        // payloadMessages[0] 是 system（已作为 system option 注入），最后一条是当前提问。
+        // 中间的 user/assistant 历史转成 Message DTO 传给 run()。
+        $history = [];
+        $lastIndex = count($payloadMessages) - 1;
+        for ($i = 1; $i < $lastIndex; ++$i) {
+            $msg = $payloadMessages[$i];
+            $history[] = ($msg['role'] ?? '') === 'assistant'
+                ? Message::assistant((string) ($msg['content'] ?? ''))
+                : Message::user((string) ($msg['content'] ?? ''));
+        }
+        $prompt = $lastIndex >= 1 ? (string) ($payloadMessages[$lastIndex]['content'] ?? '') : '';
+
+        $agentResult = $runner->run($prompt, $history);
+
+        return $this->formatAgentResult($agentResult, $toolsUsed, $sources);
+    }
+
+    /**
+     * 把 AgentRunner 结果转成前端既有的返回结构（前端零改动）。
+     *
+     * @param array<int, string> $toolsUsed
+     * @param array<int, array<string, mixed>> $sources
+     * @return array<string, mixed>
+     */
+    private function formatAgentResult(AgentResult $result, array $toolsUsed, array $sources): array
+    {
+        $content = trim($result->answer);
+        if ($content === '') {
+            // 护栏停止（loop / max_turns）时 answer 为空，给明确兜底文案
+            $content = '抱歉，工具调用次数超出限制或检测到重复调用，请换个问法重试。';
+        }
+
+        return [
+            'content' => $content,
+            'tools_used' => $toolsUsed,
+            'model' => $this->config->string('ai_model', ''),
+            'sources' => $sources,
+            'provider' => 'relay',
+            'usage' => $result->usage,
+        ];
     }
 
     /**

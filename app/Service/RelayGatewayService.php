@@ -16,6 +16,7 @@ use App\Service\Relay\ModelOverrideProvider;
 use GuzzleHttp\Client;
 use Hyperf\Contract\StdoutLoggerInterface;
 use Hyperf\Guzzle\ClientFactory;
+use Relay\Agent\AgentRunner;
 use Relay\Context\MessageWindow;
 use Relay\Contracts\RetryStrategy;
 use Relay\DTO\ChatRequest;
@@ -158,6 +159,38 @@ class RelayGatewayService
             ];
         }
         return $result;
+    }
+
+    /**
+     * 构造 AgentRunner（relay v1.12 工具循环）：复用网关的 Relay 实例与降级链，
+     * 由调用方注册工具后 run()。每轮 relay->chat 自动继承重试/降级/熔断/钩子。
+     *
+     * @param array<string, mixed> $options max_turns / max_repeats / throw_on_stop / system / temperature / on_turn
+     */
+    public function agentRunner(array $options = []): AgentRunner
+    {
+        return new AgentRunner(
+            $this->buildRelay(),
+            $this->chain(),
+            $this->config->string('ai_model', 'gpt-4o-mini'),
+            null,
+            $options
+        );
+    }
+
+    /**
+     * 把简单工具定义（name/description/parameters）转成 relay Tool DTO，
+     * 供 AgentRunner::register() 使用。协议差异（空参数 schema）由网关处理。
+     *
+     * @param array{name: string, description?: string, parameters?: mixed} $definition
+     */
+    public function makeTool(array $definition): Tool
+    {
+        return new Tool(
+            (string) $definition['name'],
+            (string) ($definition['description'] ?? ''),
+            $this->normalizeParameters($definition['parameters'] ?? null),
+        );
     }
 
     /**
