@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b8a307fde9f583ed56c6eb327a3a8c9c",
+    "content-hash": "c5b76cca1cfa0400bdb58c29d43ffa22",
     "packages": [
         {
             "name": "carbonphp/carbon-doctrine-types",
@@ -5203,33 +5203,35 @@
         },
         {
             "name": "relay-php/relay",
-            "version": "v1.17.0",
+            "version": "v2.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/wywk/relay-php.git",
-                "reference": "c4b2d383c239d589f2d661a1c1c95f0aa0af484a"
+                "reference": "d5215ae09ed9320a56f997320280b52e7e8df50e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/wywk/relay-php/zipball/c4b2d383c239d589f2d661a1c1c95f0aa0af484a",
-                "reference": "c4b2d383c239d589f2d661a1c1c95f0aa0af484a",
+                "url": "https://api.github.com/repos/wywk/relay-php/zipball/d5215ae09ed9320a56f997320280b52e7e8df50e",
+                "reference": "d5215ae09ed9320a56f997320280b52e7e8df50e",
                 "shasum": ""
             },
             "require": {
-                "guzzlehttp/guzzle": "^7.9",
                 "php": "^7.4 || ^8.0",
-                "psr/http-client": "^1.0",
-                "psr/http-message": "^1.0 || ^2.0",
                 "psr/log": "^1.1 || ^2.0 || ^3.0"
             },
             "require-dev": {
-                "phpunit/phpunit": "^9.6 || ^10.5 || ^11.5"
+                "guzzlehttp/guzzle": "^7.9",
+                "phpunit/phpunit": "^9.6"
             },
             "suggest": {
+                "guzzlehttp/guzzle": "Optional: use Guzzle as the HTTP transport (GuzzleTransport), keeping handler-stack middleware and MockHandler tests. Without it Relay uses its built-in cURL transport.",
+                "guzzlehttp/psr7": "Optional: a PSR-7 implementation used by Psr18Transport to build requests.",
                 "hyperf/cache": "Hyperf bridge (^2.2 || ^3.0): HyperfCacheStore for the retrieval cache",
                 "hyperf/config": "Hyperf bridge (^2.2 || ^3.0): read config/autoload/relay.php for the Hyperf bindings",
                 "hyperf/di": "Hyperf bridge (^2.2 || ^3.0): auto-discovered ConfigProvider injecting Relay and AI",
                 "illuminate/support": "Laravel bridge (^7.0 || ^8.0 || ^9.0 || ^10.0 || ^11.0): RelayServiceProvider + RelayFacade",
+                "psr/http-client": "Optional: plug any PSR-18 client in as the transport (Psr18Transport). Synchronous, no streaming.",
+                "psr/http-message": "Optional: required by Psr18Transport to build PSR-7 requests.",
                 "symfony/config": "Symfony config validation (^5.4 || ^6.0 || ^7.0)",
                 "symfony/dependency-injection": "Symfony bridge (^5.4 || ^6.0 || ^7.0): RelayExtension",
                 "symfony/http-kernel": "Symfony bridge (^5.4 || ^6.0 || ^7.0): RelayBundle"
@@ -5269,9 +5271,9 @@
             ],
             "support": {
                 "issues": "https://github.com/wywk/relay-php/issues",
-                "source": "https://github.com/wywk/relay-php/tree/v1.17.0"
+                "source": "https://github.com/wywk/relay-php/tree/v2.0.0"
             },
-            "time": "2026-12-04T08:51:35+00:00"
+            "time": "2026-12-09T03:14:41+00:00"
         },
         {
             "name": "swow/psr7-plus",
