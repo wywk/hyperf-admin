@@ -5203,16 +5203,16 @@
         },
         {
             "name": "relay-php/relay",
-            "version": "v2.0.0",
+            "version": "v2.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/wywk/relay-php.git",
-                "reference": "d5215ae09ed9320a56f997320280b52e7e8df50e"
+                "reference": "40465cf7573841ecbba76a18eaab3274ce60f44b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/wywk/relay-php/zipball/d5215ae09ed9320a56f997320280b52e7e8df50e",
-                "reference": "d5215ae09ed9320a56f997320280b52e7e8df50e",
+                "url": "https://api.github.com/repos/wywk/relay-php/zipball/40465cf7573841ecbba76a18eaab3274ce60f44b",
+                "reference": "40465cf7573841ecbba76a18eaab3274ce60f44b",
                 "shasum": ""
             },
             "require": {
@@ -5230,8 +5230,10 @@
                 "hyperf/config": "Hyperf bridge (^2.2 || ^3.0): read config/autoload/relay.php for the Hyperf bindings",
                 "hyperf/di": "Hyperf bridge (^2.2 || ^3.0): auto-discovered ConfigProvider injecting Relay and AI",
                 "illuminate/support": "Laravel bridge (^7.0 || ^8.0 || ^9.0 || ^10.0 || ^11.0): RelayServiceProvider + RelayFacade",
+                "phpoffice/phpword": "Optional: DOCX text extraction for DocxLoader.",
                 "psr/http-client": "Optional: plug any PSR-18 client in as the transport (Psr18Transport). Synchronous, no streaming.",
                 "psr/http-message": "Optional: required by Psr18Transport to build PSR-7 requests.",
+                "smalot/pdfparser": "Optional: PDF text extraction for PdfLoader (pure PHP). Without it Relay falls back to the pdftotext CLI (poppler-utils) when available.",
                 "symfony/config": "Symfony config validation (^5.4 || ^6.0 || ^7.0)",
                 "symfony/dependency-injection": "Symfony bridge (^5.4 || ^6.0 || ^7.0): RelayExtension",
                 "symfony/http-kernel": "Symfony bridge (^5.4 || ^6.0 || ^7.0): RelayBundle"
@@ -5271,9 +5273,9 @@
             ],
             "support": {
                 "issues": "https://github.com/wywk/relay-php/issues",
-                "source": "https://github.com/wywk/relay-php/tree/v2.0.0"
+                "source": "https://github.com/wywk/relay-php/tree/v2.6.0"
             },
-            "time": "2026-12-09T03:14:41+00:00"
+            "time": "2026-12-16T02:34:57+00:00"
         },
         {
             "name": "swow/psr7-plus",
